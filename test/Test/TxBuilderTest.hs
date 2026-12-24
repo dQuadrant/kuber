@@ -91,6 +91,8 @@ tests =
             ("given twice", ["hardfork" A..= valueOf "hardFork", "hardFork" A..= valueOf "hardFork"]),
             ("noConfidence", ["noConfidence" A..= False]),
             ("quorum", ["updateCommittee" A..= A.object ["quorum" A..= A.Number 1.5]]),
+            ("Invalid key: members", ["updateCommittee" A..= A.object ["quorum" A..= A.Number 0.5, "members" A..= A.object []]]),
+            ("Invalid key: script", ["newConstitution" A..= A.object ["url" A..= A.String "https://example.com/c", "dataHash" A..= T.replicate 64 "1", "script" A..= T.replicate 56 "b"]]),
             ("Invalid key: utxoCostPerByte", ["parameterUpdate" A..= A.object ["govActionDeposit" A..= A.Number 50000000000, "utxoCostPerByte" A..= A.Number 4000]])
           ]
           $ \(reason, fields) -> refused reason $ proposalOf fields,

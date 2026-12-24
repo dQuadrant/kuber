@@ -798,10 +798,12 @@ instance ToJSON (AnchorModal era) where
     ]
 
 instance FromJSON  (ConstitutionModal ledgerera) where
-  parseJSON (A.Object o) = do
+  parseJSON (A.Object object) = do
+      refuseKeys (`notElem` ["url", "datahash", "scripthash"]) object
+      o <- lowerCaseKeys object
       url <- o .: "url"
-      dataHash <- o .: "dataHash"
-      scriptHash <- o .:? "scriptHash"
+      dataHash <- o .:? "datahash" >>= maybe (fail "key \"dataHash\" not found") pure
+      scriptHash <- o .:? "scripthash"
       case scriptHash of 
         Just sh -> do 
           let scriptHashLedger = SJust $ sh
@@ -875,7 +877,9 @@ instance FromJSON  (ProposalProcedureModal ConwayEra) where
           ProposalProcedure (Coin deposit) returnAddress  govAction  anchor
     
     where
-        parseUpdateCommittee prevAction (A.Object  obj)= do
+        parseUpdateCommittee prevAction (A.Object  committee)= do
+           refuseKeys (`notElem` ["add","remove","quorum","qourum"]) committee
+           obj <- lowerCaseKeys committee
            addMap  <- obj .:? "add" .!= mempty
            remove  <- obj .:? "remove" .!= mempty
            quorum <- obj .:? "qourum" >>= maybe (obj .: "quorum") pure

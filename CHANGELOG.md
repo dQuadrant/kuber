@@ -19,6 +19,7 @@ This release moves Kuber to `cardano-api` 12.
 - The JSON that the Haskell client writes for a mint has the metadata of a token next to its amount, where the server reads it.
 - The JSON that the Haskell client writes for a proposal is the one that the server reads.
 - Unknown names in `parameterUpdate` are refused with the name. Before, they were ignored.
+- The same is true for `updateCommittee` and `newConstitution`.
 - The Haskell client refuses unknown names in the protocol parameters, too.
 - A proposal with two actions is refused.
 - `Cardano.Kuber.Api` exports `txMints`, `TxMintData` and `TxMintingScriptSource`, to mint with token metadata or with a reference script.
