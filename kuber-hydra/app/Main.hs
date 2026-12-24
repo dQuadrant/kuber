@@ -14,6 +14,7 @@ import Cardano.Kuber.Api (chainInfoFromEnv, HasChainQueryAPI (kQueryChainPoint),
 import Options.Applicative
 import Data.String (IsString(..))
 import System.Exit (exitFailure, exitSuccess)
+import System.IO (BufferMode (LineBuffering), hSetBuffering, stdout)
 import Control.Exception (try, SomeException)
 import Cardano.Api (prettyPrintJSON)
 import qualified Data.ByteString.Char8 as BS8
@@ -80,6 +81,8 @@ performHealthChecks appConfig = do
 
 main :: IO ()
 main = do
+  -- Otherwise a container shows the lines of the log late.
+  hSetBuffering stdout LineBuffering
   KuberHydraConfig hostStr serverPort hydraUrlFromCli doHealthCheck <- execParser (info (hydraOpts <**> helper)
     ( fullDesc
     <> progDesc "Kuber Hydra Server"
