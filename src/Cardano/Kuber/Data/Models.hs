@@ -55,6 +55,7 @@ import Data.Aeson.KeyMap (toHashMap)
 import qualified Data.HashMap.Internal as HM
 import qualified Data.ByteString.Char8 as BS8
 import Control.Applicative ((<|>))
+import Control.Monad (when)
 import Data.Foldable (asum)
 import Data.Map (Map)
 import Data.Bits ((.&.))
@@ -819,12 +820,20 @@ instance FromJSON  (GovActionModal ledgerera) where
 
   parseJSON  _ = fail "Expected GovActionModal Object"
 
+-- | The object with its keys in lower case, to read them in any spelling
+lowerCaseKeys :: A.Object -> Parser A.Object
+lowerCaseKeys object = do
+  let lowered = A.mapKeyVal (A.fromText . T.toLower . A.toText) id object
+  when (length lowered < length object) $ fail "A key is given twice, in different spellings"
+  pure lowered
+
 instance FromJSON  (ProposalProcedureModal ConwayEra) where
-  parseJSON (A.Object o) = do
+  parseJSON (A.Object object) = do
+    o <- lowerCaseKeys object
     deposit :: Integer <- o.:? "deposit" .!= 0
-    (RewardAcntModal returnAddress) <- o .: "refundAccount"
+    (RewardAcntModal returnAddress) <- o .:? "refundaccount" >>= maybe (fail "key \"refundAccount\" not found") pure
     (AnchorModal anchor) <- o .: "anchor"
-    mUtxoIdModal <- o .:? "prevGovAction"
+    mUtxoIdModal <- o .:? "prevgovaction"
 
     let chain :: FromJSON v =>  A.Key ->( v ->  Parser a) -> Parser a -> Parser a
         chain key mapper onMissing =do
@@ -835,13 +844,13 @@ instance FromJSON  (ProposalProcedureModal ConwayEra) where
         prevGovActionId =case mUtxoIdModal of
             Nothing -> SNothing
             Just (UtxoIdModal ( prevGovTxId, TxIx prevGovTxIx)) -> SJust $ GovPurposeId (GovActionId (toShelleyTxId prevGovTxId) (GovActionIx $ fromIntegral prevGovTxIx))
-        knownKeys = [
-          "refundaccount","deposit","anchor","prevgovaction"
-          ,"newconstitution","noconfidence","info","withdraw","hardfork","updatecommittee","parameterupdate","guardrailscript","script","executionunits"
-          ]
-        extraKeys= Set.difference  (Set.map ( T.unpack . T.toLower) $  Map.keysSet $  A.toMapText o) (Set.fromList knownKeys)
+        actionKeys = ["newconstitution","noconfidence","info","withdraw","hardfork","updatecommittee","parameterupdate"]
+        knownKeys = actionKeys ++ ["refundaccount","deposit","anchor","prevgovaction","guardrailscript","script","executionunits"]
+        extraKeys = filter (`notElem` knownKeys) $ A.keys o
+        actions = filter (\key -> maybe False (/= A.Null) $ A.lookup key o) actionKeys
     if null extraKeys then pure ()
-    else fail $ "Invalid key: " ++ intercalate ", " (Set.toList extraKeys)
+    else fail $ "Invalid key: " ++ intercalate ", " (map A.toString extraKeys)
+    when (length actions > 1) $ fail $ "A proposal can have only one action, but it has: " ++ intercalate ", " (map A.toString actions)
     constitutionHash  <- o .:? "guardrailscript"
     
     let maybeGuardrailScript = toStrictMaybe constitutionHash
@@ -861,19 +870,18 @@ instance FromJSON  (ProposalProcedureModal ConwayEra) where
         parseUpdateCommittee prevAction (A.Object  obj)= do
            addMap  <- obj .:? "add" .!= mempty
            remove  <- obj .:? "remove" .!= mempty
-           qourum <- obj .: "qourum"
+           quorum <- obj .:? "qourum" >>= maybe (obj .: "quorum") pure
+           threshold <- maybe (fail "The quorum must be between 0 and 1") pure $ boundRational quorum
            let toAdd = Map.mapKeys (\(CredentialModal c) -> c) $  Map.map EpochNo addMap
            let toRemove = Set.map (\(CredentialModal c) -> c)  remove
-           pure $ UpdateCommittee prevAction  toRemove toAdd (  unJust $ boundRational qourum)
+           pure $ UpdateCommittee prevAction  toRemove toAdd threshold
         parseUpdateCommittee _ _ = fail "Expected updateCommittee Object"
-
-        unJust (Just a) =a
-        unJust _ = error "asd"
 
         parseNewConstitution prevAction (ConstitutionModal constitution) = pure $ NewConstitution prevAction constitution
 
         parseNoConfidence prevAction (A.Object o) = do
            pure $ NoConfidence prevAction
+        parseNoConfidence _ (A.Bool False) = fail "Expected \"noConfidence\" value to be true"
         parseNoConfidence _ _ = pure $ NoConfidence SNothing
 
         parseHardforkInitiation  prevAction(A.Object protObj) = do
@@ -886,8 +894,8 @@ instance FromJSON  (ProposalProcedureModal ConwayEra) where
 
         parseNoConfidenceProposasl prevAction _ = pure $ Ledger.NoConfidence prevAction
 
-        parseTreasuryWithdrawal guardrailScript (A.Object treasuryObj )  = do
-          hmap :: Map (RewardAcntModal ledgerera') Coin <- o .: "withdraw"
+        parseTreasuryWithdrawal guardrailScript treasury@(A.Object _)  = do
+          hmap :: Map (RewardAcntModal ledgerera') Coin <- A.parseJSON treasury
           let
               mapKeysM f hm = mapM (\(k,v)->do
                     k' <- f k
@@ -957,23 +965,27 @@ parseParamUpdate prevGovAction maybeGuardrailScript v@(A.Object obj) = do
 
 parseParamUpdate _  _ _ = fail "Expected Protocol Parameter Update Object"
 
+-- | The keys are in the spelling that every version of the server reads.
 instance (era ~  ConwayEra) => ToJSON (ProposalProcedureModal era) where
   toJSON (ProposalProcedureModal (ProposalProcedure (Coin co) refundAccnt ga an))
     = A.object $ ["anchor" .= an, "deposit" .= co , "refundAccount" .= RewardAcntModal refundAccnt ] ++  (case ga of
-   ParameterChange sm ppu govPol -> addPrevGovAction sm [A.fromString "parameterUpdate" .= parameterUpdateJson ppu ]
-   HardForkInitiation sm pv -> addPrevGovAction sm ["hardFork" .= A.object ["protocolVersion" .= pv] ]
-   TreasuryWithdrawals map govPool ->  ["withdraw" .= Map.mapKeys RewardAcntModal map ]
-   NoConfidence sm -> addPrevGovAction sm ["noConfidence" .= True ]
-   UpdateCommittee sm toRemove toAdd quorum -> addPrevGovAction sm  ["updateCommittee" .= A.object (
-                  [ "quorum" .= unboundRational quorum]
+   ParameterChange sm ppu govPol -> addPrevGovAction sm $ ("parameterupdate" .= parameterUpdateJson ppu) : guardrailScript govPol
+   HardForkInitiation sm pv -> addPrevGovAction sm ["hardfork" .= A.object ["protocolVersion" .= pv] ]
+   TreasuryWithdrawals map govPol -> ("withdraw" .= Map.mapKeys RewardAcntModal map) : guardrailScript govPol
+   NoConfidence sm -> addPrevGovAction sm ["noconfidence" .= True ]
+   UpdateCommittee sm toRemove toAdd quorum -> addPrevGovAction sm  ["updatecommittee" .= A.object (
+                  [ "qourum" .= unboundRational quorum]
               ++  (["remove" .= Set.map CredentialModal toRemove | not (null toRemove)])
               ++ (["add" .= Map.mapKeys CredentialModal toAdd | not (null toAdd)])
             )]
-   NewConstitution sm con -> addPrevGovAction sm  ["newConstitution" .= con ]
+   NewConstitution sm (Constitution (Anchor url dataHash) scriptHash) -> addPrevGovAction sm
+      ["newconstitution" .= A.object (["url" .= url, "dataHash" .= dataHash] ++ ["scriptHash" .= hash | SJust hash <- [scriptHash]]) ]
    InfoAction -> ["info" .= True ])
     where
       addPrevGovAction (SJust (GovPurposeId (GovActionId txid (GovActionIx index)))) v = ("prevGovAction"  .=  renderTxIn ( fromShelleyTxIn  $ Ledger.TxIn txid ( Ledger.TxIx $ fromIntegral index))) : v
       addPrevGovAction SNothing v = v
+
+      guardrailScript govPol = ["guardrailscript" .= hash | SJust hash <- [govPol]]
 
       parameterUpdateJson ppu = let
                 paramUpdateField :: (ToJSON a) => A.Key-> Getting (StrictMaybe v) (PParamsUpdate (ShelleyLedgerEra ConwayEra)) (StrictMaybe v)-> (v -> a)-> [A.Pair]

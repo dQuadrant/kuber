@@ -23,7 +23,7 @@ import Cardano.Api.Shelley
 import qualified Cardano.Api.Experimental.Certificate as Exp
 import Cardano.Kuber.Core.TxBuilder
 import Cardano.Kuber.Data.EraUpdate (updateAddressEra)
-import Cardano.Kuber.Data.Models (CertificateModal (CertificateModal), unAddressModal)
+import Cardano.Kuber.Data.Models (CertificateModal (CertificateModal), lowerCaseKeys, unAddressModal)
 import Cardano.Kuber.Data.Parsers (anyScriptParser, conwayScript, parseAddress, parseAddressBech32, parseAddressBinary, parseAddressRaw, parseAssetName, parseCbor, parseCborHex, parseHexString, parseSignKey, parseTxIn, parseUtxoCbor, parseValueText, scriptDataParser, txinOrUtxoParser)
 import Cardano.Kuber.Util
 import Cardano.Kuber.Utility.DataTransformation (fromLedgerAddress)
@@ -168,9 +168,10 @@ instance
 
 
 instance FromJSON (TxProposal ConwayEra) where
-  parseJSON obj@(A.Object v) = do
-    propsalProcecure <- parseJSON obj
-    exUnitsM <- v .:? "executionUnits"
+  parseJSON (A.Object object) = do
+    v <- lowerCaseKeys object
+    propsalProcecure <- parseJSON $ A.Object v
+    exUnitsM <- v .:? "executionunits"
 
     mScriptAny <- v .:? "script"
     case mScriptAny of
@@ -290,8 +291,13 @@ translateProposal sbera proposal =
     Just ceo -> case ceo of
       ConwayEraOnwardsConway -> case proposal of
         TxProposal  ppm -> toJSON $  ppm
-        TxProposalScript ppm eu sc -> A.object [ "proposal" .= ppm ,"exUnits" .= eu ,"script" .= sc]
-        TxProposalScriptReference ppm eu ti -> A.object [ "proposal" .= ppm,"exUnits" .= eu, "script" .= ti ]
+        TxProposalScript ppm eu sc -> withScript ppm eu $ toJSON sc
+        TxProposalScriptReference ppm eu ti -> withScript ppm eu $ toJSON ti
+  where
+    -- The parser reads the script next to the action.
+    withScript ppm eu script = case toJSON ppm of
+      A.Object fields -> A.Object $ fields <> A.fromList (("script" .= script) : ["executionUnits" .= units | Just units <- [eu]])
+      value -> value
 
 transformCerts :: ShelleyBasedEra era -> Exp.Certificate (ShelleyLedgerEra era) -> A.Value
 transformCerts sbera c = case sbera of

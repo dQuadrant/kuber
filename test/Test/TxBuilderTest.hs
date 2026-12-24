@@ -11,8 +11,10 @@ import qualified Cardano.Kuber.Data.Parsers as Parsers
 import Cardano.Kuber.Util (splitMetadataStrings, timestampToSlotEither)
 import qualified Cardano.Ledger.Api as Ledger
 import Control.Lens ((&), (.~), (^.))
-import Control.Monad (foldM, forM_)
+import Control.Monad (foldM, forM, forM_)
 import qualified Data.Aeson as A
+import qualified Data.Aeson.Key as Key
+import qualified Data.Aeson.Types as A
 import qualified Data.ByteString as BS
 import Data.Foldable (toList)
 import Data.Map (Map)
@@ -64,26 +66,45 @@ tests =
         spendingIt <- buildTx $ request <> txConsumeTxIn (utxo 0x44 0)
         assertBool "The script UTxO is not spent" $ utxo 0x44 0 `Set.member` inputsOf spendingIt
         referenceInputsOf spendingIt @?= Set.empty,
+      testCase "a proposal becomes the action it names, in any spelling" $
+        forM_ proposalActions $ \(key, value, action) ->
+          forM_ [key, T.toLower key] $ \spelling -> do
+            tx <- parse (proposalOf [Key.fromText spelling A..= value]) >>= buildTx
+            actionsOf tx @?= [action],
+      testCase "a proposal with two actions or a wrong value is refused" $
+        forM_
+          [ ["info" A..= True, "hardFork" A..= valueOf "hardFork"],
+            ["hardfork" A..= valueOf "hardFork", "hardFork" A..= valueOf "hardFork"],
+            ["noConfidence" A..= False],
+            ["updateCommittee" A..= A.object ["quorum" A..= A.Number 1.5]]
+          ]
+          $ \fields -> case A.fromJSON (proposalOf fields) :: A.Result TxBuilder of
+            A.Success _ -> assertFailure $ "Accepted: " ++ show fields
+            A.Error _ -> pure (),
+      testCase "the server reads a proposal of the Haskell client" $ do
+        byReference <- readRequest "proposalByReference"
+        withScript <-
+          parse $
+            proposalOf
+              [ "withdraw" A..= valueOf "withdraw",
+                "guardrailScript" A..= A.String "186e32faa80a26810392fda6d559c7ed4721a65ce1c9d4ef3e1c87b4",
+                "script" A..= A.object ["type" A..= A.String "PlutusScriptV3", "description" A..= A.String "", "cborHex" A..= A.String "46450101002499"],
+                "executionUnits" A..= A.object ["memory" A..= A.Number 500000, "steps" A..= A.Number 200000000]
+              ]
+        expected <- buildTx byReference
+        tx <- buildTx withScript
+        actionsOf tx @?= actionsOf expected
+        unitsOf tx @?= [L.ExUnits 500000 200000000]
+        withoutScript <- forM proposalActions $ \(key, value, _) -> parse $ proposalOf [Key.fromText (T.toLower key) A..= value]
+        forM_ (byReference : withScript : withoutScript) $ \request -> parse (A.toJSON request) >>= sameTx request,
       testCase "protocol parameters keep every fee field" $ do
         parameters <- unLedgerProtocolParameters <$> protocolParameters
         parameters ^. Ledger.ppMinFeeAL @?= L.Coin 44
         parameters ^. Ledger.ppMinFeeBL @?= L.Coin 155381
         parameters ^. Ledger.ppMinFeeRefScriptCostPerByteL @?= perByte 15,
       testCase "a parameter update keeps every fee field" $ do
-        request <-
-          parse $
-            A.object
-              [ "selections" A..= [T.replicate 64 "1" <> "#0"],
-                "proposals"
-                  A..= [ A.object
-                           [ "refundAccount" A..= A.String "stake_test1urwc7h295x25uzhv78du4w9z7u3k2tm8a40mqmywcfly9nq4ahkk4",
-                             "anchor" A..= A.object ["url" A..= A.String "https://example.com", "dataHash" A..= T.replicate 64 "0"],
-                             "parameterupdate" A..= A.object ["minFeeA" A..= A.Number 45, "minFeeB" A..= A.Number 200000, "minFeeRefScriptCostPerByte" A..= A.Number 20]
-                           ]
-                       ]
-              ]
-        tx <- buildTx request
-        [update | Ledger.ParameterChange _ update _ <- Ledger.pProcGovAction <$> toList (ledgerBody tx ^. Ledger.proposalProceduresTxBodyL)]
+        tx <- parse (proposalOf ["parameterupdate" A..= A.object ["minFeeA" A..= A.Number 45, "minFeeB" A..= A.Number 200000, "minFeeRefScriptCostPerByte" A..= A.Number 20]]) >>= buildTx
+        [update | L.ParameterChange _ update _ <- actionsOf tx]
           @?= [ Ledger.emptyPParamsUpdate
                   & Ledger.ppuMinFeeAL .~ L.SJust (L.Coin 45)
                   & Ledger.ppuMinFeeBL .~ L.SJust (L.Coin 200000)
@@ -162,6 +183,50 @@ parse :: (A.FromJSON a) => A.Value -> IO a
 parse json = case A.fromJSON json of
   A.Success value -> pure value
   A.Error message -> assertFailure message
+
+-- | A request with one proposal. The fields name its action.
+proposalOf :: [A.Pair] -> A.Value
+proposalOf fields =
+  A.object
+    [ "selections" A..= [T.replicate 64 "1" <> "#0"],
+      "proposals" A..= [A.object $ ["refundAccount" A..= stakeAddress, "anchor" A..= A.object ["url" A..= A.String "https://example.com", "dataHash" A..= T.replicate 64 "0"]] ++ fields]
+    ]
+
+-- | Every action: its key and value in a request, and what it is in the transaction
+proposalActions :: [(T.Text, A.Value, L.GovAction (ShelleyLedgerEra ConwayEra))]
+proposalActions =
+  [ ("info", A.Bool True, L.InfoAction),
+    ("noConfidence", A.Bool True, L.NoConfidence L.SNothing),
+    ("hardFork", A.object ["protocolVersion" A..= A.object ["major" A..= A.Number 12, "minor" A..= A.Number 0]], L.HardForkInitiation L.SNothing $ L.ProtVer (fromJust $ L.mkVersion (12 :: Int)) 0),
+    ("withdraw", A.object [Key.fromText stakeAddress A..= A.Number 1000000], L.TreasuryWithdrawals (Map.singleton (toShelleyStakeAddr $ fromJust $ deserialiseAddress AsStakeAddress stakeAddress) (L.Coin 1000000)) L.SNothing),
+    ("parameterUpdate", A.object ["minFeeB" A..= A.Number 200000], L.ParameterChange L.SNothing (Ledger.emptyPParamsUpdate & Ledger.ppuMinFeeBL .~ L.SJust (L.Coin 200000)) L.SNothing),
+    ( "newConstitution",
+      A.object ["url" A..= A.String "https://example.com/c", "dataHash" A..= T.replicate 64 "1", "scriptHash" A..= T.replicate 56 "b"],
+      L.NewConstitution L.SNothing $ L.Constitution (L.Anchor (fromJust $ L.textToUrl 64 "https://example.com/c") (L.unsafeMakeSafeHash $ fromJust $ L.hashFromBytes $ BS.replicate 32 0x11)) (L.SJust $ scriptHash 0xbb)
+    ),
+    ( "updateCommittee",
+      A.object ["add" A..= A.object [Key.fromText (T.replicate 56 "a") A..= A.Number 50, Key.fromText ("scriptHash-" <> T.replicate 56 "b") A..= A.Number 60], "remove" A..= [T.replicate 56 "c"], "quorum" A..= A.Number 0.6],
+      L.UpdateCommittee L.SNothing (Set.singleton $ keyHash 0xcc) (Map.fromList [(keyHash 0xaa, L.EpochNo 50), (L.ScriptHashObj $ scriptHash 0xbb, L.EpochNo 60)]) $ fromJust $ L.boundRational 0.6
+    )
+  ]
+  where
+    keyHash byte = L.KeyHashObj $ L.KeyHash $ fromJust $ L.hashFromBytes $ BS.replicate 28 byte
+    scriptHash byte = toShelleyScriptHash $ either (error . show) id $ deserialiseFromRawBytes AsScriptHash $ BS.replicate 28 byte
+
+-- | The value of an action in a request
+valueOf :: T.Text -> A.Value
+valueOf name = head [value | (key, value, _) <- proposalActions, key == name]
+
+-- | The stake address of the wallet in utxos.json
+stakeAddress :: T.Text
+stakeAddress = "stake_test1urwc7h295x25uzhv78du4w9z7u3k2tm8a40mqmywcfly9nq4ahkk4"
+
+actionsOf :: Tx ConwayEra -> [L.GovAction (ShelleyLedgerEra ConwayEra)]
+actionsOf tx = Ledger.pProcGovAction <$> toList (ledgerBody tx ^. Ledger.proposalProceduresTxBodyL)
+
+-- | The execution units of the scripts
+unitsOf :: Tx ConwayEra -> [L.ExUnits]
+unitsOf (ShelleyTx _ tx) = map snd $ Map.elems $ Ledger.unRedeemers $ tx ^. Ledger.witsTxL . Ledger.rdmrsTxWitsL
 
 votesOf :: Tx ConwayEra -> Map L.Voter (Map L.GovActionId L.Vote)
 votesOf tx = Map.map (Map.map L.vProcVote) $ L.unVotingProcedures $ ledgerBody tx ^. L.votingProceduresTxBodyL

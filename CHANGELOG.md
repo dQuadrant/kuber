@@ -17,6 +17,8 @@ This release moves Kuber to `cardano-api` 12.
 - A transaction input index above 65535 is refused as invalid.
 - Token `metadata` that a transaction cannot hold, such as `true`, `null` or `1.5`, is refused with `BadMetadata`. Before, it was left out.
 - The JSON that the Haskell client writes for a mint has the metadata of a token next to its amount, where the server reads it.
+- The JSON that the Haskell client writes for a proposal is the one that the server reads.
+- A proposal with two actions is refused.
 - `Cardano.Kuber.Api` exports `txMints`, `TxMintData` and `TxMintingScriptSource`, to mint with token metadata or with a reference script.
 - It also exports `txCollateral` and `txCollateralUtxo`, to choose the collateral, and `txPayToScriptWithDataInTx`, to put a datum into the transaction.
 - The Haskell client says why it cannot read a response of the server.
@@ -34,6 +36,8 @@ This release moves Kuber to `cardano-api` 12.
 - Long texts without spaces in `metadata` are split, too.
 - A transaction that only gets a refund, such as a stake deregistration, takes a UTxO of the wallet as its input. Before, the build stopped with `TxBodyEmptyTxIns`.
 - `/api/v1/time/toslot` answers a time before the chain start with an error message.
+- The keys of a proposal are read in any spelling. Before, a proposal with `hardFork` instead of `hardfork` became an info action.
+- `updateCommittee` takes the key `quorum`. The old spelling `qourum` still works.
 - `MinFeeB` and `MinFeeRefScriptCostPerByte` are read from given protocol parameters and from a parameter update proposal. Before, they were ignored.
 
 ### Hydra
