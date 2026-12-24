@@ -55,6 +55,7 @@ module Cardano.Kuber.Util
     getDefaultConnection,
     -- time conversion utility
     timestampToSlot,
+    timestampToSlotEither,
     slotToTimestamp,
   )
 where

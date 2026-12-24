@@ -7,7 +7,7 @@ module Test.TxBuilderTest (tests) where
 import Cardano.Api
 import qualified Cardano.Api.Ledger as L
 import Cardano.Kuber.Api
-import Cardano.Kuber.Util (splitMetadataStrings)
+import Cardano.Kuber.Util (splitMetadataStrings, timestampToSlotEither)
 import qualified Cardano.Ledger.Api as Ledger
 import Control.Lens ((&), (.~), (^.))
 import Control.Monad (foldM, forM_)
@@ -108,7 +108,10 @@ tests =
           assertBool (show parts) $ all ((<= 64) . BS.length . encodeUtf8) parts,
       testCase "a refund alone does not leave the transaction without an input" $ do
         tx <- readRequest "deregisterStake" >>= buildTx
-        inputsOf tx @?= Set.singleton (utxo 0x11 0)
+        inputsOf tx @?= Set.singleton (utxo 0x11 0),
+      testCase "a time before the chain start has no slot" $ do
+        let slotOf = either (const Nothing) Just . timestampToSlotEither systemStart eraHistory
+        map slotOf [1767225599, 1767225600, 1767225700] @?= [Nothing, Just 0, Just 100]
     ]
 
 -- | Build a transaction. The functions of the ledger check that it is balanced, and that its fee is enough but not much too high.
