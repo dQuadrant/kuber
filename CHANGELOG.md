@@ -50,6 +50,7 @@ This release moves Kuber to `cardano-api` 12.
 - `GET /hydra/query/state` describes the state of a running fan-out.
 - `GET /hydra/query/state` describes the state `Finalized` after the fan-out.
 - kuber-hydra writes every line of its log at once.
+- `GET /hydra/decommit` takes the UTxOs of one address at a time. UTxOs of different addresses are refused.
 - A script UTxO in the head can be redeemed. Before, the build stopped with `Unknown scriptHash for Redeeming script`.
 - A key in `inputs` spends the UTxOs of that key only. Before, every UTxO in the head became an input.
 - Collaterals, reference inputs and reference scripts are looked up in the head.

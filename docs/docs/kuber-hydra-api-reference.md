@@ -121,7 +121,7 @@ When running hydra server, all of the endpoints in this doc and in kuber doc wil
   title="Build Decommit Transaction"
   description="Builds a decommit transaction."
   queryParams={[
-    { name: "txin", type: "Array of T.Text", description: "List of transaction inputs to decommit." },
+    { name: "txin", type: "Array of T.Text", description: "List of transaction inputs to decommit. They must all have the same address." },
   ]}
   responses={[
     { code: "200 OK", description: "Returns TxModal (transaction details)." },
