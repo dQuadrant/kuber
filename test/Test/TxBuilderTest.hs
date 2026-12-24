@@ -97,6 +97,15 @@ tests =
         unitsOf tx @?= [L.ExUnits 500000 200000000]
         withoutScript <- forM proposalActions $ \(key, value, _) -> parse $ proposalOf [Key.fromText (T.toLower key) A..= value]
         forM_ (byReference : withScript : withoutScript) $ \request -> parse (A.toJSON request) >>= sameTx request,
+      testCase "a proposal without a script stays next to one with a script" $ do
+        withScript <- readRequest "proposalByReference"
+        info <- parse $ proposalOf ["info" A..= True]
+        expected <- mapM (fmap actionsOf . buildTx) [withScript, info]
+        tx <- buildTx $ withScript <> info
+        Set.fromList (actionsOf tx) @?= Set.fromList (concat expected),
+      testCase "a proposal that is given twice is refused" $ do
+        info <- parse $ proposalOf ["info" A..= True, "deposit" A..= A.Number 1000000]
+        build (info <> info) >>= either (const $ pure ()) (const $ assertFailure "It was built"),
       testCase "protocol parameters keep every fee field" $ do
         parameters <- unLedgerProtocolParameters <$> protocolParameters
         parameters ^. Ledger.ppMinFeeAL @?= L.Coin 44
@@ -156,12 +165,18 @@ tests =
         map slotOf [1767225599, 1767225600, 1767225700] @?= [Nothing, Just 0, Just 100]
     ]
 
+build :: TxBuilder -> IO (Either FrameworkError (Tx ConwayEra))
+build request = do
+  utxos <- offlineUtxos
+  parameters <- protocolParameters
+  evaluateKontract (OfflineChain utxos) $ snd <$> executeRawTxBuilder request parameters
+
 -- | Build a transaction. The functions of the ledger check that it is balanced, and that its fee is enough but not much too high.
 buildTx :: TxBuilder -> IO (Tx ConwayEra)
 buildTx request = do
   utxos <- offlineUtxos
   parameters <- protocolParameters
-  tx <- evaluateKontract (OfflineChain utxos) (snd <$> executeRawTxBuilder request parameters) >>= either (assertFailure . show) pure
+  tx <- build request >>= either (assertFailure . show) pure
   let body = getTxBody tx
       ledgerParameters = unLedgerProtocolParameters parameters
       L.Coin fee = ledgerBody tx ^. Ledger.feeTxBodyL

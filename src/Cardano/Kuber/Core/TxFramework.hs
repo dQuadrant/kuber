@@ -60,6 +60,7 @@ import Cardano.Ledger.Shelley.API (Credential (KeyHashObj), KeyHash (KeyHash))
 import Cardano.Ledger.Slot (EpochInfo)
 import Cardano.Slotting.EpochInfo (hoistEpochInfo)
 import Control.Lens ((^.))
+import Control.Monad (when)
 import qualified Data.Aeson as A
 import Data.Bifunctor (Bifunctor (second), first)
 import Data.Either
@@ -1235,8 +1236,11 @@ makeTxProposals conOnward (UTxO utxos) proposals = do
 
                     unProcedure pProcedure = map (\(procedure, witness) -> (procedure, Just witness)) pProcedure
 
+                    procedures = unProcedures ++ map fst scProcedures
                     resolvedMap = map (\(procedure, witness) -> (procedure, Just witness)) resolved
                     nonWitnessProposals = map (\p -> (p, Nothing)) (unProcedures)
+                when (Set.size (Set.fromList procedures) < length procedures) $
+                  Left $ FrameworkError BalancingError "The same proposal is given twice"
                 if null unresolved
                   then
                     let proposal =
@@ -1257,7 +1261,7 @@ makeTxProposals conOnward (UTxO utxos) proposals = do
                         totalDeposit,
                         \eu val -> do
                           exUnitApplied <- mapM (revolveWihExUnits eu val) unresolved
-                          pure $ Just $ Featured conwayOnward (mkTxProposalProcedures ((resolvedMap <> unProcedure exUnitApplied)))
+                          pure $ Just $ Featured conwayOnward (mkTxProposalProcedures (resolvedMap <> unProcedure exUnitApplied <> nonWitnessProposals))
                       )
             )
             (toCardanoEra conOnward)
