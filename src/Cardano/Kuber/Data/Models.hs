@@ -10,6 +10,7 @@
 {-# LANGUAGE UndecidableInstances #-}
 {-# OPTIONS_GHC -Wno-unrecognised-pragmas #-}
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE TupleSections #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE InstanceSigs #-}
@@ -27,7 +28,7 @@ module Cardano.Kuber.Data.Models where
 import Cardano.Api
 import Data.Aeson (KeyValue ((.=)), object, (.!=))
 import Data.Aeson.Types (Parser, Value (Object, String), (.:), (.:?))
-import Data.Functor ( (<&>) )
+import Data.Functor ( ($>), (<&>) )
 import qualified Data.Text as T
 import Data.Text.Conversions (Base16 (Base16), convertText)
 import GHC.Generics (Generic)
@@ -51,7 +52,6 @@ import qualified Cardano.Api.Experimental.Certificate as Exp
 import qualified Data.ByteString as BS
 import Data.Typeable (Typeable)
 import qualified Data.Set as Set
-import Data.Aeson.KeyMap (toHashMap)
 import qualified Data.HashMap.Internal as HM
 import qualified Data.ByteString.Char8 as BS8
 import Control.Applicative ((<|>))
@@ -151,19 +151,18 @@ instance Ledger.ConwayEraPParams (ShelleyLedgerEra era) => FromJSON (LedgerProto
   -- The server writes the names of the ledger.
   parseJSON v@(A.Object obj) | A.member "txFeePerByte" obj = LedgerProtocolParameters <$> A.parseJSON v
   parseJSON (A.Object obj)=
-    let hmap=  A.fromHashMapText $  HM.mapKeys (T.toLower . A.toText ) $ toHashMap obj
-        pparams=Ledger.emptyPParams
-        paramParser :: FromJSON a => T.Text
+    let paramParser :: FromJSON a => T.Text
             -> Lens' (PParams ledgerera) b
             -> (a -> b)
-            -> PParams ledgerera
-            -> Parser (PParams ledgerera)
-        paramParser k f f2 pUpdate   = do
-          minSize <- hmap .:? A.fromText (T.toLower k)
-          pure $ case minSize of
+            -> (A.Object, PParams ledgerera)
+            -> Parser (A.Object, PParams ledgerera)
+        paramParser k f f2 (unread, pUpdate)   = do
+          minSize <- unread .:? A.fromText (T.toLower k)
+          pure (A.delete (A.fromText $ T.toLower k) unread, case minSize of
             Nothing ->  pUpdate
-            Just val ->   pUpdate  & f .~  f2 val
-    in  (   paramParser  "maxblocksize" Ledger.ppMaxBBSizeL id pparams
+            Just val ->   pUpdate  & f .~  f2 val)
+    in  (   lowerCaseKeys obj <&> (, Ledger.emptyPParams)
+        >>= paramParser  "maxblocksize" Ledger.ppMaxBBSizeL id
         >>= paramParser  "minFeeA"   Ledger.ppMinFeeAL id
         >>= paramParser  "minFeeB"   Ledger.ppMinFeeBL id
         >>= paramParser "MinFeeRefScriptCostPerByte" Ledger.ppMinFeeRefScriptCostPerByteL id
@@ -195,7 +194,7 @@ instance Ledger.ConwayEraPParams (ShelleyLedgerEra era) => FromJSON (LedgerProto
         >>= paramParser "GovActionDeposit" Ledger.ppGovActionDepositL id
         >>= paramParser "DRepDeposit" Ledger.ppDRepDepositL id
         >>= paramParser "DRepActivity" Ledger.ppDRepActivityL id
-      ) <&> LedgerProtocolParameters
+      ) >>= \(unread, pparams) -> refuseKeys (`A.member` unread) obj $> LedgerProtocolParameters pparams
   parseJSON _= fail "Expected pParams object"
 
 newtype DrepModal era = DrepModal DRep
@@ -825,9 +824,18 @@ instance FromJSON  (GovActionModal ledgerera) where
 -- | The object with its keys in lower case, to read them in any spelling
 lowerCaseKeys :: A.Object -> Parser A.Object
 lowerCaseKeys object = do
-  let lowered = A.mapKeyVal (A.fromText . T.toLower . A.toText) id object
+  let lowered = A.mapKeyVal lowerCase id object
   when (length lowered < length object) $ fail "A key is given twice, in different spellings"
   pure lowered
+
+lowerCase :: A.Key -> A.Key
+lowerCase = A.fromText . T.toLower . A.toText
+
+-- | Refuse keys that would be ignored. The condition gets them in lower case.
+refuseKeys :: (A.Key -> Bool) -> A.Object -> Parser ()
+refuseKeys isUnknown object = case filter (isUnknown . lowerCase) $ A.keys object of
+  [] -> pure ()
+  unknown -> fail $ "Invalid key: " ++ intercalate ", " (map A.toString unknown)
 
 instance FromJSON  (ProposalProcedureModal ConwayEra) where
   parseJSON (A.Object object) = do
@@ -848,10 +856,8 @@ instance FromJSON  (ProposalProcedureModal ConwayEra) where
             Just (UtxoIdModal ( prevGovTxId, TxIx prevGovTxIx)) -> SJust $ GovPurposeId (GovActionId (toShelleyTxId prevGovTxId) (GovActionIx $ fromIntegral prevGovTxIx))
         actionKeys = ["newconstitution","noconfidence","info","withdraw","hardfork","updatecommittee","parameterupdate"]
         knownKeys = actionKeys ++ ["refundaccount","deposit","anchor","prevgovaction","guardrailscript","script","executionunits"]
-        extraKeys = filter (`notElem` knownKeys) $ A.keys o
         actions = filter (\key -> maybe False (/= A.Null) $ A.lookup key o) actionKeys
-    if null extraKeys then pure ()
-    else fail $ "Invalid key: " ++ intercalate ", " (map A.toString extraKeys)
+    refuseKeys (`notElem` knownKeys) object
     when (length actions > 1) $ fail $ "A proposal can have only one action, but it has: " ++ intercalate ", " (map A.toString actions)
     constitutionHash  <- o .:? "guardrailscript"
     
@@ -916,21 +922,19 @@ instance FromJSON  (ProposalProcedureModal ConwayEra) where
 
 
 parseParamUpdate prevGovAction maybeGuardrailScript v@(A.Object obj) = do
-  let hmap=  A.fromHashMapText $  HM.mapKeys (T.toLower . A.toText ) $ toHashMap obj
-  -- pUpdate<- parseJSON v
-  let pParamUpdate=emptyPParamsUpdate
-      paramParser :: (FromJSON a) => T.Text
+  let paramParser :: (FromJSON a) => T.Text
           -> Lens' (PParamsUpdate ledgerera) (StrictMaybe b)
           -> (a -> b)
-          -> PParamsUpdate ledgerera
-          -> Parser (PParamsUpdate ledgerera)
-      paramParser k f f2 pUpdate   = do
-        minSize <- hmap .:? A.fromText (T.toLower k)
-        pure $ case minSize of
+          -> (A.Object, PParamsUpdate ledgerera)
+          -> Parser (A.Object, PParamsUpdate ledgerera)
+      paramParser k f f2 (unread, pUpdate)   = do
+        minSize <- unread .:? A.fromText (T.toLower k)
+        pure (A.delete (A.fromText $ T.toLower k) unread, case minSize of
           Nothing ->  pUpdate
-          Just val ->   pUpdate  & f .~ SJust  (f2 val)
+          Just val ->   pUpdate  & f .~ SJust  (f2 val))
 
-  param :: (PParamsUpdate ledgerera) <-    paramParser  "maxblocksize" ppuMaxBBSizeL id pParamUpdate
+  (unread, param) <-    lowerCaseKeys obj <&> (, emptyPParamsUpdate)
+          >>= paramParser  "maxblocksize" ppuMaxBBSizeL id
           >>= paramParser  "minFeeA"   Ledger.ppuMinFeeAL id
           >>= paramParser  "minFeeB"   Ledger.ppuMinFeeBL id
           >>= paramParser "MinFeeRefScriptCostPerByte" Ledger.ppuMinFeeRefScriptCostPerByteL id
@@ -962,6 +966,7 @@ parseParamUpdate prevGovAction maybeGuardrailScript v@(A.Object obj) = do
           >>= paramParser "GovActionDeposit" Ledger.ppuGovActionDepositL id
           >>= paramParser "DRepDeposit" Ledger.ppuDRepDepositL id
           >>= paramParser "DRepActivity" Ledger.ppuDRepActivityL id
+  refuseKeys (`A.member` unread) obj
   -- TODO: Replace SNothing with actual policy
   pure $ ParameterChange  prevGovAction  param maybeGuardrailScript
 

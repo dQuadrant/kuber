@@ -168,9 +168,9 @@ instance
 
 
 instance FromJSON (TxProposal ConwayEra) where
-  parseJSON (A.Object object) = do
+  parseJSON obj@(A.Object object) = do
+    propsalProcecure <- parseJSON obj
     v <- lowerCaseKeys object
-    propsalProcecure <- parseJSON $ A.Object v
     exUnitsM <- v .:? "executionunits"
 
     mScriptAny <- v .:? "script"

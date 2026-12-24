@@ -1,4 +1,5 @@
 {-# LANGUAGE GADTs #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | Builds the requests in TransactionJSON on the offline chain and looks at the resulting transactions.
@@ -14,9 +15,11 @@ import Control.Lens ((&), (.~), (^.))
 import Control.Monad (foldM, forM, forM_)
 import qualified Data.Aeson as A
 import qualified Data.Aeson.Key as Key
+import qualified Data.Aeson.KeyMap as KeyMap
 import qualified Data.Aeson.Types as A
 import qualified Data.ByteString as BS
 import Data.Foldable (toList)
+import Data.List (isInfixOf)
 import Data.Map (Map)
 import qualified Data.Map as Map
 import Data.Maybe (fromJust)
@@ -82,16 +85,15 @@ tests =
           forM_ [key, T.toLower key] $ \spelling -> do
             tx <- parse (proposalOf [Key.fromText spelling A..= value]) >>= buildTx
             actionsOf tx @?= [action],
-      testCase "a proposal with two actions or a wrong value is refused" $
+      testCase "a wrong proposal is refused with the reason" $
         forM_
-          [ ["info" A..= True, "hardFork" A..= valueOf "hardFork"],
-            ["hardfork" A..= valueOf "hardFork", "hardFork" A..= valueOf "hardFork"],
-            ["noConfidence" A..= False],
-            ["updateCommittee" A..= A.object ["quorum" A..= A.Number 1.5]]
+          [ ("only one action", ["info" A..= True, "hardFork" A..= valueOf "hardFork"]),
+            ("given twice", ["hardfork" A..= valueOf "hardFork", "hardFork" A..= valueOf "hardFork"]),
+            ("noConfidence", ["noConfidence" A..= False]),
+            ("quorum", ["updateCommittee" A..= A.object ["quorum" A..= A.Number 1.5]]),
+            ("Invalid key: utxoCostPerByte", ["parameterUpdate" A..= A.object ["govActionDeposit" A..= A.Number 50000000000, "utxoCostPerByte" A..= A.Number 4000]])
           ]
-          $ \fields -> case A.fromJSON (proposalOf fields) :: A.Result TxBuilder of
-            A.Success _ -> assertFailure $ "Accepted: " ++ show fields
-            A.Error _ -> pure (),
+          $ \(reason, fields) -> refused reason $ proposalOf fields,
       testCase "the server reads a proposal of the Haskell client" $ do
         byReference <- readRequest "proposalByReference"
         withScript <-
@@ -116,7 +118,7 @@ tests =
         Set.fromList (actionsOf tx) @?= Set.fromList (concat expected),
       testCase "a proposal that is given twice is refused" $ do
         info <- parse $ proposalOf ["info" A..= True, "deposit" A..= A.Number 1000000]
-        build (info <> info) >>= either (const $ pure ()) (const $ assertFailure "It was built"),
+        build (info <> info) >>= either (\e -> assertBool (show e) $ "given twice" `isInfixOf` show e) (const $ assertFailure "It was built"),
       testCase "the change takes a UTxO with a datum or a script only if no other is enough" $ do
         let payment selections = parse $ A.object ["selections" A..= (selections :: [T.Text]), "outputs" A..= [A.object ["address" A..= wallet, "value" A..= A.Number 199999500000]]]
         tx <- payment [wallet] >>= buildTx
@@ -127,19 +129,20 @@ tests =
         parameters <- protocolParameters
         fromServer <- parse $ A.toJSON parameters
         unLedgerProtocolParameters fromServer @?= unLedgerProtocolParameters parameters,
-      testCase "protocol parameters keep every fee field" $ do
-        parameters <- unLedgerProtocolParameters <$> protocolParameters
-        parameters ^. Ledger.ppMinFeeAL @?= L.Coin 44
-        parameters ^. Ledger.ppMinFeeBL @?= L.Coin 155381
-        parameters ^. Ledger.ppMinFeeRefScriptCostPerByteL @?= perByte 15,
-      testCase "a parameter update keeps every fee field" $ do
-        tx <- parse (proposalOf ["parameterupdate" A..= A.object ["minFeeA" A..= A.Number 45, "minFeeB" A..= A.Number 200000, "minFeeRefScriptCostPerByte" A..= A.Number 20]]) >>= buildTx
-        [update | L.ParameterChange _ update _ <- actionsOf tx]
-          @?= [ Ledger.emptyPParamsUpdate
-                  & Ledger.ppuMinFeeAL .~ L.SJust (L.Coin 45)
-                  & Ledger.ppuMinFeeBL .~ L.SJust (L.Coin 200000)
-                  & Ledger.ppuMinFeeRefScriptCostPerByteL .~ L.SJust (perByte 20)
-              ],
+      testCase "every protocol parameter is read, in an update and in given parameters" $ do
+        models <- costModels
+        let values = ("CostModels", "costModels", models) : parameterValues
+            version = A.object ["major" A..= A.Number 11, "minor" A..= A.Number 0]
+            fields = A.object [Key.fromText name A..= value | (name, _, value) <- values]
+            fieldsOfLedger = A.object [Key.fromText name A..= value | (_, name, value) <- values]
+            with key value = \case A.Object object -> A.Object $ KeyMap.insert key value object; other -> other
+        tx <- parse (proposalOf ["parameterUpdate" A..= fields]) >>= buildTx
+        [A.toJSON update | L.ParameterChange _ update _ <- actionsOf tx] @?= [fieldsOfLedger]
+        given <- parse $ with "ProtocolVersion" version fields
+        A.toJSON (given :: LedgerProtocolParameters ConwayEra) @?= with "protocolVersion" version fieldsOfLedger
+        case A.fromJSON $ with "txFeePerBite" (A.Number 1) fields :: A.Result (LedgerProtocolParameters ConwayEra) of
+          A.Error message -> assertBool message $ "Invalid key: txFeePerBite" `isInfixOf` message
+          A.Success _ -> assertFailure "An unknown parameter was accepted",
       testCase "the metadata of a token is below its policy and name" $ do
         request <- readRequest "mintWithMetadata"
         tx <- buildTx request
@@ -220,6 +223,48 @@ parse json = case A.fromJSON json of
   A.Success value -> pure value
   A.Error message -> assertFailure message
 
+-- | The request is refused, and the error has the given text.
+refused :: String -> A.Value -> Assertion
+refused reason request = do
+  result <- case A.fromJSON request of
+    A.Error message -> pure message
+    A.Success builder -> either show (const "It was built") <$> build builder
+  assertBool (result ++ ": " ++ show request) $ reason `isInfixOf` result
+
+-- | The protocol parameters: the name in a request, the name in the JSON of the ledger, and a value
+parameterValues :: [(T.Text, T.Text, A.Value)]
+parameterValues =
+  [ ("MinFeeA", "txFeePerByte", A.Number 45),
+    ("MinFeeB", "txFeeFixed", A.Number 200000),
+    ("MinFeeRefScriptCostPerByte", "minFeeRefScriptCostPerByte", A.Number 16),
+    ("MaxBBSize", "maxBlockBodySize", A.Number 100000),
+    ("MaxTxSize", "maxTxSize", A.Number 20000),
+    ("MaxBHSize", "maxBlockHeaderSize", A.Number 1200),
+    ("KeyDeposit", "stakeAddressDeposit", A.Number 3000000),
+    ("PoolDeposit", "stakePoolDeposit", A.Number 600000000),
+    ("EMax", "poolRetireMaxEpoch", A.Number 20),
+    ("NOpt", "stakePoolTargetNum", A.Number 600),
+    ("A0", "poolPledgeInfluence", A.Number 0.4),
+    ("Rho", "monetaryExpansion", A.Number 0.004),
+    ("Tau", "treasuryCut", A.Number 0.3),
+    ("MinPoolCost", "minPoolCost", A.Number 180000000),
+    ("CoinsPerUTxOByte", "utxoCostPerByte", A.Number 4000),
+    ("Prices", "executionUnitPrices", A.object ["priceMemory" A..= A.Number 0.06, "priceSteps" A..= A.Number 0.00008]),
+    ("MaxTxExUnits", "maxTxExecutionUnits", A.object ["memory" A..= A.Number 15000000, "steps" A..= A.Number 11000000000]),
+    ("MaxBlockExUnits", "maxBlockExecutionUnits", A.object ["memory" A..= A.Number 70000000, "steps" A..= A.Number 30000000000]),
+    ("MaxValSize", "maxValueSize", A.Number 6000),
+    ("CollateralPercentage", "collateralPercentage", A.Number 160),
+    ("MaxCollateralInputs", "maxCollateralInputs", A.Number 4),
+    ("PoolVotingThresholds", "poolVotingThresholds", A.object [key A..= A.Number 0.51 | key <- ["motionNoConfidence", "committeeNormal", "committeeNoConfidence", "hardForkInitiation", "ppSecurityGroup"]]),
+    ("DRepVotingThresholds", "dRepVotingThresholds", A.object [key A..= A.Number 0.67 | key <- ["motionNoConfidence", "committeeNormal", "committeeNoConfidence", "updateToConstitution", "hardForkInitiation", "ppNetworkGroup", "ppEconomicGroup", "ppTechnicalGroup", "ppGovGroup", "treasuryWithdrawal"]]),
+    ("CommitteeMinSize", "committeeMinSize", A.Number 8),
+    ("CommitteeMaxTermLength", "committeeMaxTermLength", A.Number 150),
+    ("GovActionLifetime", "govActionLifetime", A.Number 7),
+    ("GovActionDeposit", "govActionDeposit", A.Number 60000000000),
+    ("DRepDeposit", "dRepDeposit", A.Number 400000000),
+    ("DRepActivity", "dRepActivity", A.Number 21)
+  ]
+
 -- | A request with one proposal. The fields name its action.
 proposalOf :: [A.Pair] -> A.Value
 proposalOf fields =
@@ -284,9 +329,6 @@ nftField tx path = do
 
 ledgerBody :: Tx ConwayEra -> L.TxBody L.TopTx (ShelleyLedgerEra ConwayEra)
 ledgerBody tx = case getTxBody tx of ShelleyTxBody _ body _ _ _ _ -> body
-
-perByte :: Rational -> L.NonNegativeInterval
-perByte = fromJust . L.boundRational
 
 -- | The key of the simple script in utxos.json
 policyKey :: SigningKey PaymentKey
