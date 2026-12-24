@@ -17,8 +17,10 @@ services:
         max-file: "10"
   kuber:
     image: ghcr.io/dquadrant/kuber:${KUBER_VERSION:-v4}
+    # Kuber stops if the socket of the node does not exist yet.
+    restart: unless-stopped
     environment:
-      NETWORK: ${NETWORK:- preprod}
+      NETWORK: ${NETWORK:-preprod}
     volumes:
       - node-ipc:/root/.cardano/preprod/
 #      -node-ipc:/root/.cardano/mainnet/ for NETWORK=mainnet   or set CARDANO_NODE_SOCKET_PATH explicitly
