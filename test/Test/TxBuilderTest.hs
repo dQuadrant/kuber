@@ -7,6 +7,7 @@ module Test.TxBuilderTest (tests) where
 import Cardano.Api
 import qualified Cardano.Api.Ledger as L
 import Cardano.Kuber.Api
+import qualified Cardano.Kuber.Data.Parsers as Parsers
 import Cardano.Kuber.Util (splitMetadataStrings, timestampToSlotEither)
 import qualified Cardano.Ledger.Api as Ledger
 import Control.Lens ((&), (.~), (^.))
@@ -97,8 +98,28 @@ tests =
           [["version"], [policy, "Token", "name"], [policy, "Token", "image"], [policy, "123", "name"], [policy, "ff", "name"]]
           @?= map Just [TxMetaNumber 1, TxMetaText "Name in the metadata of the transaction", TxMetaText "ipfs://first", TxMetaText "Second token", TxMetaText "Third token"]
         -- The Haskell client sends the request as JSON.
-        sameTx <- parse (A.toJSON request) >>= buildTx
-        sameTx @?= tx,
+        parse (A.toJSON request) >>= sameTx request,
+      testCase "the Haskell functions build the same transactions as JSON" $ do
+        token <- Parsers.parseAssetName "Token"
+        wallet <- Parsers.parseAddress "addr_test1qpw57k84mzwmpqyx6n9smye79mxt8rqpfpvx7p6chz95sm7a3aw5tgv4fc9weuwme2u29aerv5hk0m2lkpkgasn7gtxqwen0r7"
+        let unit = unsafeHashableScriptData $ ScriptDataConstructor 0 []
+            mint = txWalletAddress wallet <> txMints [TxMintData (TxMintingReferenceScript (utxo 0x44 0) Nothing (Just unit)) [(token, 1)] Map.empty]
+        readRequest "mintByPlutusReference" >>= sameTx mint
+        withCollateral <- buildTx $ mint <> txCollateral (utxo 0x11 0)
+        collateralOf withCollateral @?= Set.singleton (utxo 0x11 0)
+        payment <-
+          parse $
+            A.object
+              [ "outputs"
+                  A..= [ A.object
+                           [ "address" A..= serialiseAddress wallet,
+                             "value" A..= A.Number 5000000,
+                             "datum" A..= A.object ["constructor" A..= A.Number 0, "fields" A..= ([] :: [Int])],
+                             "inlineDatum" A..= False
+                           ]
+                       ]
+              ]
+        sameTx (txWalletAddress wallet <> txPayToScriptWithDataInTx wallet (lovelaceToValue $ L.Coin 5000000) unit) (txWalletAddress wallet <> payment),
       testCase "a long text in the metadata is split into parts of 64 bytes" $
         forM_ [T.replicate 17 "🙂", T.replicate 9 "words 🙂🙂🙂🙂 ", " " <> T.replicate 30 "語🙂", T.replicate 99 "ab"] $ \text -> do
           let parts = case Map.elems $ splitMetadataStrings $ Map.singleton 1 $ A.String text of
@@ -127,6 +148,12 @@ buildTx request = do
   txOutValueToValue (evaluateTransactionBalance shelleyBasedEra ledgerParameters Set.empty stakeDeposits utxos body) @?= mempty
   assertBool ("The fee is " ++ show fee ++ ", the minimum is " ++ show minimumFee) $ minimumFee <= fee && fee < minimumFee + 20000
   pure tx
+
+sameTx :: TxBuilder -> TxBuilder -> Assertion
+sameTx actual expected = do
+  tx <- buildTx actual
+  expectedTx <- buildTx expected
+  tx @?= expectedTx
 
 readRequest :: FilePath -> IO TxBuilder
 readRequest = readTransactionJson

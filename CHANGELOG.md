@@ -17,6 +17,9 @@ This release moves Kuber to `cardano-api` 12.
 - A transaction input index above 65535 is refused as invalid.
 - Token `metadata` that a transaction cannot hold, such as `true`, `null` or `1.5`, is refused with `BadMetadata`. Before, it was left out.
 - The JSON that the Haskell client writes for a mint has the metadata of a token next to its amount, where the server reads it.
+- `Cardano.Kuber.Api` exports `txMints`, `TxMintData` and `TxMintingScriptSource`, to mint with token metadata or with a reference script.
+- It also exports `txCollateral` and `txCollateralUtxo`, to choose the collateral, and `txPayToScriptWithDataInTx`, to put a datum into the transaction.
+- The Haskell client says why it cannot read a response of the server.
 - New in the library: `executeRawTxBuilder` and `txBuilderSummary` in `Cardano.Kuber.Api`, and `timestampToSlotEither` in `Cardano.Kuber.Util`.
 - The log has one short line for each transaction that is built: how many inputs, outputs and other parts the request has.
 - The HTTP routes and fields are unchanged. Some error texts differ.
