@@ -211,8 +211,14 @@ splitMetadataStrings = Map.map morphValue
     morphValue val = case val of
       A.Object hm -> A.Object $ A.map morphValue hm
       A.Array vec -> A.Array (Vector.map morphValue vec)
+      A.String txt | isBytes txt -> val
       A.String txt -> let txtList = stringToList Vector.empty txt in if length txtList < 2 then A.String txt else A.Array txtList
       _ -> val
+
+    -- cardano-api reads 0x and hex in lower case as bytes. A value can have up to 64 bytes.
+    isBytes txt = case T.stripPrefix (T.pack "0x") txt of
+      Just hex -> even (T.length hex) && T.length hex <= 128 && T.all (`elem` "0123456789abcdef") hex
+      Nothing -> False
 
     -- Given a vector of Strings and Text, split the text into chunks of 64 bytes and append it into the vector as aeson String value.
     stringToList :: Vector.Vector A.Value -> T.Text -> Vector.Vector A.Value

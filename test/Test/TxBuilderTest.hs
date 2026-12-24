@@ -27,7 +27,7 @@ import Data.Set (Set)
 import qualified Data.Set as Set
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
-import Data.Word (Word16, Word8)
+import Data.Word (Word16, Word64, Word8)
 import Test.OfflineChain
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -194,6 +194,9 @@ tests =
                 _ -> []
           T.concat parts @?= text
           assertBool (show parts) $ all ((<= 64) . BS.length . encodeUtf8) parts,
+      testCase "up to 64 bytes in hex stay one value in the metadata" $ do
+        tx <- parse (A.object ["selections" A..= [wallet], "metadata" A..= A.object [Key.fromString (show size) A..= ("0x" <> T.replicate size "ab") | size <- [31, 32, 64 :: Int]]]) >>= buildTx
+        metadataOf tx @?= Map.fromList [(fromIntegral size, TxMetaBytes $ BS.replicate size 0xab) | size <- [31, 32, 64]],
       testCase "a refund alone does not leave the transaction without an input" $ do
         tx <- readRequest "deregisterStake" >>= buildTx
         inputsOf tx @?= Set.singleton (utxo 0x11 0),
@@ -331,13 +334,15 @@ inputsOf tx = Set.map fromShelleyTxIn $ ledgerBody tx ^. Ledger.inputsTxBodyL
 referenceInputsOf tx = Set.map fromShelleyTxIn $ ledgerBody tx ^. Ledger.referenceInputsTxBodyL
 collateralOf tx = Set.map fromShelleyTxIn $ ledgerBody tx ^. Ledger.collateralInputsTxBodyL
 
+metadataOf :: Tx ConwayEra -> Map Word64 TxMetadataValue
+metadataOf tx = case txMetadata $ getTxBodyContent $ getTxBody tx of
+  TxMetadataInEra _ (TxMetadata labels) -> labels
+  TxMetadataNone -> mempty
+
 -- | A field of the NFT metadata, which has the label 721. Every key of the path must be text.
 nftField :: Tx ConwayEra -> [Text] -> Maybe TxMetadataValue
 nftField tx path = do
-  TxMetadata labels <- case txMetadata $ getTxBodyContent $ getTxBody tx of
-    TxMetadataInEra _ metadata -> Just metadata
-    TxMetadataNone -> Nothing
-  nft <- Map.lookup 721 labels
+  nft <- Map.lookup 721 $ metadataOf tx
   foldM (\value key -> case value of TxMetaMap fields -> lookup (TxMetaText key) fields; _ -> Nothing) nft path
 
 ledgerBody :: Tx ConwayEra -> L.TxBody L.TopTx (ShelleyLedgerEra ConwayEra)
