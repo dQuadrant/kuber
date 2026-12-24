@@ -4,6 +4,7 @@ This release moves Kuber to `cardano-api` 12.
 ### Highlights
 - Upgraded to `cardano-api ^>= 12.0`, `ouroboros-consensus ^>= 6.1` and `ouroboros-network ^>= 3.0`.
 - Raised the default Cardano node image in `docker-compose.yml` to **cardano-node 11.2.4**.
+- Fixed the votes of several voters, the reference scripts of mints and proposals, the metadata of minted tokens, and redeeming in a Hydra head.
 
 ### Platform and Compatibility
 - Kuber now speaks node-to-client versions 23 and 24. It needs **cardano-node 10.7 or newer**.
@@ -14,6 +15,8 @@ This release moves Kuber to `cardano-api` 12.
 ### API and Library Changes
 - `txCertificate`, `txCertificate_` and `CertificateModal` take the `Certificate` type of `Cardano.Api.Experimental.Certificate`. cardano-api removed the old type.
 - A transaction input index above 65535 is refused as invalid.
+- Token `metadata` that a transaction cannot hold, such as `true`, `null` or `1.5`, is refused with `BadMetadata`. Before, it was left out.
+- The JSON that the Haskell client writes for a mint has the metadata of a token next to its amount, where the server reads it.
 - The log has one short line for each transaction that is built: how many inputs, outputs and other parts the request has.
 - The HTTP routes and fields are unchanged. Some error texts differ.
 
@@ -22,6 +25,7 @@ This release moves Kuber to `cardano-api` 12.
 - A mint or proposal with `"script": "txid#ix"` finds that script by itself. The UTxO is not needed in `referenceInputs` any more, and a Plutus script gets its collateral.
 - The keys of a simple script that is given as `txid#ix` sign the mint if they are in `selections`, like those of an inline script.
 - A UTxO that is only referenced is never spent to balance the transaction. It is the collateral only if the wallet has no other UTxO for it.
+- The `metadata` of a minted token is added to the transaction, below the policy id and the token name (CIP-25). Before, it was left out.
 - `MinFeeB` and `MinFeeRefScriptCostPerByte` are read from given protocol parameters and from a parameter update proposal. Before, they were ignored.
 
 ### Hydra

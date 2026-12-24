@@ -61,14 +61,11 @@ import Cardano.Ledger.Slot (EpochInfo)
 import Cardano.Slotting.EpochInfo (hoistEpochInfo)
 import Control.Lens ((^.))
 import qualified Data.Aeson as A
-import qualified Data.Aeson.Key as A
-import qualified Data.Aeson.KeyMap as A
 import Data.Bifunctor (Bifunctor (second), first)
 import Data.Either
 import Data.Foldable (foldlM)
 import qualified Data.Foldable as Foldable
 import Data.Functor ((<&>))
-import qualified Data.HashMap.Lazy as HMap
 import Data.List (find, intercalate, sortBy)
 import Data.Map (Map)
 import qualified Data.Map as Map
@@ -79,6 +76,7 @@ import Data.Set (Set)
 import qualified Data.Set as Set
 import qualified Data.Text as T
 import qualified Data.Text as Text
+import Data.Text.Encoding (decodeUtf8')
 import Data.Word (Word64)
 import qualified Debug.Trace as Debug
 import PlutusLedgerApi.V2 (PubKeyHash (PubKeyHash), fromBuiltin)
@@ -331,43 +329,14 @@ txBuilderToTxBody
     do
       (totalMintVal, mints_) <- parseMints (UTxO availableUtxo)
 
-      let -- mergedMetadata = foldl injectMetadataPolicy (foldl  injectMetadataPolicy metadata resolvedMints) _txMint
-          (partialMints, parsedMints) = partitionEithers mints_
+      let (partialMints, parsedMints) = partitionEithers mints_
           -- Only Plutus mints wait for their execution units.
           hasPlutusMint = not (null partialMints) || any (isPlutusWitness . snd) parsedMints
-          injectMetadataPolicy :: Map Word64 A.Value -> TxMintData (PolicyId, a) -> Map Word64 A.Value
-          injectMetadataPolicy _metaMap (TxMintData (policy, _) _ mp) =
-            Map.foldlWithKey
-              ( \finalMap tag tokenNameMap ->
-                  Map.insert
-                    tag
-                    ( case Map.lookup tag finalMap of
-                        Nothing -> toJSON (HMap.singleton policyHex tokenNameMap)
-                        Just (A.Object o) ->
-                          toJSON (HMap.insert (A.fromText policyHex) (toJSON tokenNameMap) (A.toHashMap o))
-                        _ -> toJSON (HMap.singleton policyHex tokenNameMap)
-                    )
-                    finalMap
-              )
-              _metaMap
-              mp
-            where
-              policyHex = serialiseToRawBytesHexText policy
-          insert m1 m2' =
-            foldl
-              ( \m2 (k, v) -> case Map.lookup k m2 of
-                  Nothing -> m2
-                  Just any -> Map.insert k (any <> v) m2
-              )
-              m2'
-              $ Map.toList m1
+          tokenMetadata = zipWith (\mint (TxMintData _ _ tokens) -> (either fst fst mint, tokens)) mints_ mintData
       meta <-
-        if null metadata -- TODO support metadata merging
-          then Right TxMetadataNone
-          else do
-            case metadataFromJson TxMetadataJsonNoSchema (toJSON $ splitMetadataStrings metadata) of
-              Left tmje -> Left $ FrameworkError BadMetadata (show tmje)
-              Right tm -> Right $ TxMetadataInEra shelleyBasedEra tm
+        case metadataWithTokens tokenMetadata metadata of
+          Left tmje -> Left $ FrameworkError BadMetadata (show tmje)
+          Right tm@(TxMetadata labels) -> Right $ if null labels then TxMetadataNone else TxMetadataInEra shelleyBasedEra tm
       resolvedInputs <- mapM resolveInputs _inputs
       let builderInputUtxo = foldMap resolvedInputUtxo resolvedInputs
           -- A UTxO that is spent provides its script as an input.
@@ -1097,6 +1066,29 @@ txBuilderToTxBody
           maybeToCoin sm = case sm of
             SNothing -> 0
             SJust (Coin co) -> co
+
+-- | The metadata of a transaction with that of its minted tokens, in the layout of CIP-25: label, policy id, token name.
+-- Where both have the same field, the metadata of the transaction itself wins.
+metadataWithTokens :: [(PolicyId, Map Word64 (Map AssetName A.Value))] -> Map Word64 A.Value -> Either TxMetadataJsonError TxMetadata
+metadataWithTokens mints metadata = do
+  ofTransaction <- parse metadata
+  ofTokens <-
+    sequence
+      [ belowName policy name <$> parse (Map.singleton label value)
+        | (policy, labels) <- mints,
+          (label, tokens) <- Map.toList labels,
+          (name, value) <- Map.toList tokens
+      ]
+  pure $ foldl (mergeTransactionMetadata merge) ofTransaction ofTokens
+  where
+    parse = metadataFromJson TxMetadataJsonNoSchema . toJSON . splitMetadataStrings
+    -- Policy id and name are always text. As keys in JSON, a name like 123 would become a number.
+    belowName policy name (TxMetadata labels) = TxMetadata $ Map.map (field (serialiseToRawBytesHexText policy) . field (nameText name)) labels
+    field key value = TxMetaMap [(TxMetaText key, value)]
+    -- A name that is not text is written in hex.
+    nameText name = either (const $ serialiseToRawBytesHexText name) id $ decodeUtf8' $ serialiseToRawBytes name
+    merge (TxMetaMap a) (TxMetaMap b) = TxMetaMap $ Map.toList $ Map.unionWith merge (Map.fromList a) (Map.fromList b)
+    merge a _ = a
 
 isPlutusWitness :: ScriptWitness witctx era -> Bool
 isPlutusWitness witness = case witness of

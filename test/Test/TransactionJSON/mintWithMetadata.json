@@ -1,0 +1,50 @@
+{
+  "selections": [
+    "addr_test1qpw57k84mzwmpqyx6n9smye79mxt8rqpfpvx7p6chz95sm7a3aw5tgv4fc9weuwme2u29aerv5hk0m2lkpkgasn7gtxqwen0r7"
+  ],
+  "mints": [
+    {
+      "script": {
+        "type": "sig",
+        "keyHash": "5d4f58f5d89db08086d4cb0d933e2eccb38c0148586f0758b88b486f"
+      },
+      "amount": {
+        "Token": {
+          "amount": 1,
+          "metadata": {
+            "721": {
+              "name": "First token",
+              "image": "ipfs://first"
+            }
+          }
+        },
+        "123": {
+          "amount": 1,
+          "metadata": {
+            "721": {
+              "name": "Second token"
+            }
+          }
+        },
+        "ff": {
+          "amount": 1,
+          "metadata": {
+            "721": {
+              "name": "Third token"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "metadata": {
+    "721": {
+      "version": 1,
+      "34e6054e3e74ecf4a9b6eb4e34a865f6b0b5fee85e6a9bfba0d2d025": {
+        "Token": {
+          "name": "Name in the metadata of the transaction"
+        }
+      }
+    }
+  }
+}

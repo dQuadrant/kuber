@@ -9,6 +9,7 @@ import qualified Cardano.Api.Ledger as L
 import Cardano.Kuber.Api
 import qualified Cardano.Ledger.Api as Ledger
 import Control.Lens ((&), (.~), (^.))
+import Control.Monad (foldM)
 import qualified Data.Aeson as A
 import qualified Data.ByteString as BS
 import Data.Foldable (toList)
@@ -81,7 +82,18 @@ tests =
                   & Ledger.ppuMinFeeAL .~ L.SJust (L.Coin 45)
                   & Ledger.ppuMinFeeBL .~ L.SJust (L.Coin 200000)
                   & Ledger.ppuMinFeeRefScriptCostPerByteL .~ L.SJust (perByte 20)
-              ]
+              ],
+      testCase "the metadata of a token is below its policy and name" $ do
+        request <- readRequest "mintWithMetadata"
+        tx <- buildTx request
+        let policy = "34e6054e3e74ecf4a9b6eb4e34a865f6b0b5fee85e6a9bfba0d2d025"
+        map
+          (nftField tx)
+          [["version"], [policy, "Token", "name"], [policy, "Token", "image"], [policy, "123", "name"], [policy, "ff", "name"]]
+          @?= map Just [TxMetaNumber 1, TxMetaText "Name in the metadata of the transaction", TxMetaText "ipfs://first", TxMetaText "Second token", TxMetaText "Third token"]
+        -- The Haskell client sends the request as JSON.
+        sameTx <- parse (A.toJSON request) >>= buildTx
+        sameTx @?= tx
     ]
 
 -- | Build a transaction. The functions of the ledger check that it is balanced, and that its fee is enough but not much too high.
@@ -113,6 +125,15 @@ inputsOf, referenceInputsOf, collateralOf :: Tx ConwayEra -> Set TxIn
 inputsOf tx = Set.map fromShelleyTxIn $ ledgerBody tx ^. Ledger.inputsTxBodyL
 referenceInputsOf tx = Set.map fromShelleyTxIn $ ledgerBody tx ^. Ledger.referenceInputsTxBodyL
 collateralOf tx = Set.map fromShelleyTxIn $ ledgerBody tx ^. Ledger.collateralInputsTxBodyL
+
+-- | A field of the NFT metadata, which has the label 721. Every key of the path must be text.
+nftField :: Tx ConwayEra -> [Text] -> Maybe TxMetadataValue
+nftField tx path = do
+  TxMetadata labels <- case txMetadata $ getTxBodyContent $ getTxBody tx of
+    TxMetadataInEra _ metadata -> Just metadata
+    TxMetadataNone -> Nothing
+  nft <- Map.lookup 721 labels
+  foldM (\value key -> case value of TxMetaMap fields -> lookup (TxMetaText key) fields; _ -> Nothing) nft path
 
 ledgerBody :: Tx ConwayEra -> L.TxBody L.TopTx (ShelleyLedgerEra ConwayEra)
 ledgerBody tx = case getTxBody tx of ShelleyTxBody _ body _ _ _ _ -> body

@@ -318,8 +318,7 @@ instance ToJSON (TxMintData TxMintingScriptSource) where
                  TxMintingReferenceScript ti _m_eu _m_sd -> A.String $ renderTxIn ti
                  TxMintingSimpleScript tss -> toJSON tss
              ),
-        "amount" .= Map.fromList value,
-        "metadata" .= metadata
+        "amount" .= Map.mapWithKey tokenAmount (Map.fromList value)
       ]
         ++ ( case script of
                TxMintingPlutusScript _tps _m_eu hsd -> ["redeemer" .= scriptDataToJsonDetailedSchema hsd]
@@ -328,6 +327,12 @@ instance ToJSON (TxMintData TxMintingScriptSource) where
                  Just hsd -> ["redeemer" .= scriptDataToJsonDetailedSchema hsd]
                TxMintingSimpleScript _tss -> []
            )
+    where
+      -- The parser reads the metadata of a token next to its amount.
+      tokenAmount token quantity = case Map.mapMaybe (Map.lookup token) metadata of
+        labels
+          | null labels -> toJSON quantity
+          | otherwise -> A.object ["amount" .= quantity, "metadata" .= labels]
 
 instance ToJSON (TxInputSelection era) where
   toJSON (TxSelectableAddresses v) = A.Array $ V.fromList $ Prelude.map toJSON v
