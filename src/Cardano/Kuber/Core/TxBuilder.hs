@@ -270,6 +270,26 @@ txCollateral' v = TxBuilder_ [] [] [] [] [v] mempty mempty [] [] [] [] [] Nothin
 txSignature :: TxSignature era -> TxBuilder_ era
 txSignature v = TxBuilder_ [] [] [] [] [] mempty mempty [] [v] [] [] [] Nothing Nothing Map.empty []
 
+-- | One line for the log: how many parts of each kind the builder has.
+txBuilderSummary :: TxBuilder_ era -> String
+txBuilderSummary builder =
+  unwords
+    [ name ++ "=" ++ show count
+      | (name, count) <-
+          [ ("selections", length $ txSelections builder),
+            ("inputs", length $ txInputs builder),
+            ("referenceInputs", length $ txInputReferences builder),
+            ("outputs", length $ txOutputs builder),
+            ("collaterals", length $ txCollaterals builder),
+            ("mints", length $ txMintData builder),
+            ("signatures", length $ txSignatures builder),
+            ("proposals", length $ txProposals builder),
+            ("votes", length $ txVotes builder),
+            ("certificates", length $ txCertificates builder)
+          ],
+        count > 0
+    ]
+
 txReplacePoposalsNCert :: TxBuilder_ era -> [TxProposal era] -> [Certificate (ShelleyLedgerEra era)] -> TxBuilder_ era
 txReplacePoposalsNCert (TxBuilder_ a b c d e f g h i _ k _ m n o p) ps cs = TxBuilder_ a b c d e f g h i ps k cs m n o p
 

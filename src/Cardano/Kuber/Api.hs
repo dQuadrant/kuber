@@ -5,6 +5,7 @@ module Cardano.Kuber.Api(
     -- |Transaction Builder Object
          TxBuilder
     ,   TxBuilder_(..)
+    ,   txBuilderSummary
     ,   IsTxBuilderEra (..)
     ,   TxInputSelection(..)
     ,   TxInput(..)

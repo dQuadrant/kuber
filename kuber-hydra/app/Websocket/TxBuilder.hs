@@ -17,7 +17,6 @@ import Cardano.Kuber.Data.Models (TxModal(..))
 import Cardano.Kuber.Util
 import Data.Aeson
 import qualified Data.Aeson as A
-import qualified Data.ByteString.Char8 as BS8
 import qualified Data.ByteString.Lazy as BSL
 import Data.Either
 import qualified Data.Map as Map
@@ -28,7 +27,6 @@ import qualified Data.Text as T
 import Control.Concurrent.Async (async, wait, cancel)
 import Data.Text.Encoding
 import qualified Data.Text.Encoding as T
-import qualified Debug.Trace as Debug
 import Websocket.Forwarder
 import Websocket.SocketConnection (AppConfig (..), fetch, getLatestMessage, getSnapshotUtxo, getProtocolParameters, getSnapshotUtxo', postDecommit', getHydraIpAndPort, hydraBaseUrl)
 import Websocket.Utils
@@ -38,6 +36,7 @@ import Network.HTTP.Client.Conduit (Response(responseStatus, responseBody))
 import Network.HTTP.Types (Status(statusCode))
 import qualified Data.ByteString.Lazy.Char8 as BSL8
 import qualified Network.WebSockets as WS
+import System.IO (hPutStrLn, stderr)
 
 buildDecommitTx :: AppConfig -> [TxIn] -> IO (Either FrameworkError TxModal)
 buildDecommitTx appConfig utxosToDecommit = do
@@ -259,7 +258,7 @@ toValidHydraTxBuilder appConfig txb submit = do
                   <> inputTxBuilder
                   <> skeyTxBuilder
                   <> changeAddressTxBuilder
-          Debug.traceM (BS8.unpack $ prettyPrintJSON validHydraTxBuilder)
+          hPutStrLn stderr $ "Build Hydra transaction, submit " ++ show submit ++ ": " ++ txBuilderSummary validHydraTxBuilder
           txBuilderResponse <- liftIO $ rawBuildHydraTx appConfig validHydraTxBuilder
           case txBuilderResponse of
             Left fe -> pure $ Left fe
