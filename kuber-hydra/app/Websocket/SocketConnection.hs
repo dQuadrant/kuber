@@ -12,6 +12,7 @@ import Control.Monad (forever)
 import Control.Monad.IO.Class
 import Data.Aeson
 import qualified Data.Aeson as A
+import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString.Char8 as BS8
 import qualified Data.ByteString.Lazy as BSL
 import Data.List (stripPrefix, isPrefixOf)
@@ -172,10 +173,17 @@ getLatestMessage appConfig conn0 expectedTags wait = do
                               "wsMessage" .= msg
                             ]
                     return (Just (T.decodeUtf8 $ BSL.toStrict $ encode wrapper, 500))
-              Nothing -> do
-                go conn -- Try again if decoding fails
+              Nothing
+                | isRefusal msg -> return (Just (msg, 400))
+                | otherwise -> go conn -- Try again if decoding fails
   go conn0
   where
+    -- Hydra 2 answers a command that it does not know with the fields `input` and `reason`, without a tag.
+    isRefusal :: T.Text -> Bool
+    isRefusal msg = case decode (BSL.fromStrict (T.encodeUtf8 msg)) of
+      Just (Object o) -> KM.member "input" o && KM.member "reason" o
+      _ -> False
+
     lookupTag :: T.Text -> WSMessage -> [(T.Text, Int)] -> IO (Maybe (T.Text, Int))
     lookupTag msg wsmsg tagSet = do
       let code = maybe 500 fromIntegral (lookup wsmsg.tag tagSet)
