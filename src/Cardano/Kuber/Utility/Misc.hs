@@ -40,7 +40,7 @@ import qualified Cardano.Ledger.Api as Ledger
 import Cardano.Api.Ledger (Coin(unCoin))
 import qualified Data.Foldable as Foldable
 import qualified Cardano.Api.Ledger as L
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Cardano.Kuber.Core.TxBuilder (IsTxBuilderEra (bCardanoEra))
 
 
@@ -211,8 +211,13 @@ splitMetadataStrings = Map.map morphValue
     morphValue val = case val of
       A.Object hm -> A.Object $ A.map morphValue hm
       A.Array vec -> A.Array (Vector.map morphValue vec)
-      A.String txt -> let txtList = stringToList Vector.empty txt in if length txtList < 2 then A.String txt else A.Array txtList
+      A.String txt -> let parts = fromMaybe (stringToList Vector.empty txt) (splitBytes txt) in if length parts < 2 then val else A.Array parts
       _ -> val
+
+    -- cardano-api reads 0x and hex in lower case as bytes, so every part of 64 bytes gets the 0x.
+    splitBytes txt = case T.stripPrefix (T.pack "0x") txt of
+      Just hex | even (T.length hex) && T.all (`elem` "0123456789abcdef") hex -> Just $ Vector.fromList $ map (A.String . (T.pack "0x" <>)) $ T.chunksOf 128 hex
+      _ -> Nothing
 
     -- Given a vector of Strings and Text, split the text into chunks of 64 bytes and append it into the vector as aeson String value.
     stringToList :: Vector.Vector A.Value -> T.Text -> Vector.Vector A.Value

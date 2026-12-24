@@ -7,7 +7,7 @@
 - `queryUtxosByAddress`: Retrieve UTXOs owned by a specific address within a Hydra Head.
 - `queryUtxosByTxIn`: Retrieve UTXO information using a specific transaction hash and / or index.
 - `queryProtocolParameters`: Return hydra protocol parameters used while initializing the hydra node.
-- `queryHydraState`: Retrieve current state of a Hydra Head (phases include: `Idle`, `Initial`, `Open`, `Closed`, `Fanout`).
+- `queryHydraState`: Retrieve current state of a Hydra Head (phases include: `Idle`, `Open`, `Closed`, `FanoutProgress`, `Finalized`).
 
 ### 🏗 Transaction Build API
 
@@ -23,7 +23,7 @@
 - `decommitUtxos`: Withdraw UTXOs from the Hydra Head.
 - `closeHead`: Signal intent to close the Hydra Head.
 - `contestHead`: Contest the Hydra Head after closing and before fanout.
-- `abortHead`: Abort the Head in case of failure or deadlock.
+- `abortHead`: Abort the Head in case of failure or deadlock (Hydra 1 only).
 - `fanoutTransaction`: Submit the final fanout transaction after Head closure.
 
 These APIs will be exposed as REST endpoints and integrated with a WebSocket backend to provide real-time feedback to users.

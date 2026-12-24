@@ -23,7 +23,7 @@ import Cardano.Api.Shelley
 import qualified Cardano.Api.Experimental.Certificate as Exp
 import Cardano.Kuber.Core.TxBuilder
 import Cardano.Kuber.Data.EraUpdate (updateAddressEra)
-import Cardano.Kuber.Data.Models (CertificateModal (CertificateModal), unAddressModal)
+import Cardano.Kuber.Data.Models (CertificateModal (CertificateModal), lowerCaseKeys, unAddressModal)
 import Cardano.Kuber.Data.Parsers (anyScriptParser, conwayScript, parseAddress, parseAddressBech32, parseAddressBinary, parseAddressRaw, parseAssetName, parseCbor, parseCborHex, parseHexString, parseSignKey, parseTxIn, parseUtxoCbor, parseValueText, scriptDataParser, txinOrUtxoParser)
 import Cardano.Kuber.Util
 import Cardano.Kuber.Utility.DataTransformation (fromLedgerAddress)
@@ -168,9 +168,10 @@ instance
 
 
 instance FromJSON (TxProposal ConwayEra) where
-  parseJSON obj@(A.Object v) = do
+  parseJSON obj@(A.Object object) = do
     propsalProcecure <- parseJSON obj
-    exUnitsM <- v .:? "executionUnits"
+    v <- lowerCaseKeys object
+    exUnitsM <- v .:? "executionunits"
 
     mScriptAny <- v .:? "script"
     case mScriptAny of
@@ -290,8 +291,13 @@ translateProposal sbera proposal =
     Just ceo -> case ceo of
       ConwayEraOnwardsConway -> case proposal of
         TxProposal  ppm -> toJSON $  ppm
-        TxProposalScript ppm eu sc -> A.object [ "proposal" .= ppm ,"exUnits" .= eu ,"script" .= sc]
-        TxProposalScriptReference ppm eu ti -> A.object [ "proposal" .= ppm,"exUnits" .= eu, "script" .= ti ]
+        TxProposalScript ppm eu sc -> withScript ppm eu $ toJSON sc
+        TxProposalScriptReference ppm eu ti -> withScript ppm eu $ toJSON ti
+  where
+    -- The parser reads the script next to the action.
+    withScript ppm eu script = case toJSON ppm of
+      A.Object fields -> A.Object $ fields <> A.fromList (("script" .= script) : ["executionUnits" .= units | Just units <- [eu]])
+      value -> value
 
 transformCerts :: ShelleyBasedEra era -> Exp.Certificate (ShelleyLedgerEra era) -> A.Value
 transformCerts sbera c = case sbera of
@@ -356,21 +362,13 @@ collectInputs (TxInputResolved val) = collectResolvedInputs val
 collectRefInputs (TxInputReferenceTxin txInputTxin) = [toJSON $ renderTxIn txInputTxin]
 collectRefInputs (TxInputReferenceUtxo utxo) = utxoToAeson utxo
 
-renderTxId :: TxIn -> T.Text
-renderTxId (TxIn txId (TxIx ix)) =
-  serialiseToRawBytesHexText txId
-
-renderTxIx :: TxIn -> Integer
-renderTxIx (TxIn txId (TxIx ix)) = toInteger ix
-
 instance ToJSON (TxInputUnResolved_ era) where
   toJSON (TxInputTxin txin) = A.String $ renderTxIn txin
   toJSON (TxInputReferenceScriptTxin _refScript _mData _redeemer _exUnits _txin) =
     A.object $
       [ "script" .= renderTxIn _refScript,
         "inlineDatum" .= isNothing _mData,
-        "txid" .= renderTxId _txin,
-        "index" .= renderTxIx _txin,
+        "txin" .= renderTxIn _txin,
         "redeemer" .= scriptDataToJsonDetailedSchema _redeemer
       ]
         ++ ( case _exUnits of
@@ -385,12 +383,11 @@ instance ToJSON (TxInputUnResolved_ era) where
     A.object $
       [ "script" .= _script,
         "redeemer" .= scriptDataToJsonDetailedSchema _redeemer,
-        "txid" .= renderTxId _txin,
-        "index" .= renderTxIx _txin
+        "txin" .= renderTxIn _txin
       ]
         ++ ( case _data of
                Nothing -> []
-               Just sd -> ["data" .= scriptDataToJsonDetailedSchema sd]
+               Just sd -> ["datum" .= scriptDataToJsonDetailedSchema sd]
            )
         ++ ( case _exUnits of
                Nothing -> []
@@ -415,6 +412,7 @@ collectResolvedInputs v = case v of
                 ++ map (\sd -> "datum" .= scriptDataToJsonDetailedSchema sd) (maybeToList sd)
                 ++ ["redeemer" .= scriptDataToJsonDetailedSchema sd']
                 ++ ["script" .= tvs]
+                ++ ["exUnits" .= units | Just units <- [m_eu]]
       )
       (collectUtxoPair $ UTxO $ uncurry Map.singleton uto)
   TxInputReferenceScriptUtxo refSc sd sd' m_eu uto ->
@@ -426,6 +424,7 @@ collectResolvedInputs v = case v of
                 ++ map (\sd -> "datum" .= scriptDataToJsonDetailedSchema sd) (maybeToList sd)
                 ++ ["redeemer" .= scriptDataToJsonDetailedSchema sd']
                 ++ ["script" .= renderTxIn refSc]
+                ++ ["exUnits" .= units | Just units <- [m_eu]]
       )
       (collectUtxoPair $ UTxO $ uncurry Map.singleton uto)
 
@@ -819,7 +818,7 @@ collectUtxoPair (UTxO uMap) = map txOutToKeyVal $ Map.toList uMap
     toVal (TxOutValueByron l) = toJSON $ lovelaceToValue l
 
     scriptToPair sc = case sc of
-      ReferenceScript rtisidsie sial -> ["inlineScript" .= toHexString @T.Text (case sial of ScriptInAnyLang sl sc' -> serialiseToRawBytes $ hashScript sc')]
+      ReferenceScript _ script -> ["referenceScript" .= script]
       ReferenceScriptNone -> []
 
     -- datumToPair :: KeyValue a => TxOutDatum ctx era -> [a]

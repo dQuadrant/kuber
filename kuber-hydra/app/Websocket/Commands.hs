@@ -146,6 +146,7 @@ createHydraStateResponseAeson cNTag =
       "Idle" -> HydraStateResponse tag "Head is Idle"
       "Closed" ->  HydraStateResponse tag "Head is Closed"
       "FanoutProgress" -> HydraStateResponse tag "Fanout in Progress"
+      "Finalized" -> HydraStateResponse tag "Head is Finalized"
       "Contested" -> HydraStateResponse tag "Head is Contested"
       "Open" ->  HydraStateResponse tag "Open and Ready for Transactions"
       _ ->  HydraStateResponse tag "Unknown hydra state tag"

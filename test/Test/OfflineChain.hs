@@ -88,11 +88,15 @@ eraHistory =
 protocolParameters :: IO (LedgerProtocolParameters ConwayEra)
 protocolParameters = do
   parameters <- readJson "test/Test/protocolParameters.json"
-  genesis <- readJson "kuber-hydra/devnet/cardano-node/genesis-conway.json"
-  let costModels = A.object ["PlutusV3" A..= KeyMap.lookup "plutusV3CostModel" (genesis :: A.Object)]
-  case A.fromJSON $ A.Object $ KeyMap.insert "CostModels" costModels parameters of
+  models <- costModels
+  case A.fromJSON $ A.Object $ KeyMap.insert "CostModels" models parameters of
     A.Success result -> pure result
     A.Error message -> fail message
+
+costModels :: IO A.Value
+costModels = do
+  genesis <- readJson "kuber-hydra/devnet/cardano-node/genesis-conway.json"
+  pure $ A.object ["PlutusV3" A..= KeyMap.lookup "plutusV3CostModel" (genesis :: A.Object)]
 
 readJson :: (A.FromJSON a) => FilePath -> IO a
 readJson path = A.eitherDecodeFileStrict path >>= either fail pure

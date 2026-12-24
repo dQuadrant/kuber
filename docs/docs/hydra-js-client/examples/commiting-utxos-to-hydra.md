@@ -57,10 +57,10 @@ async function runCip30CommitExample() {
 
   console.log("Wallet Address:", walletAddress);
 
-  // Ensure head is in 'Initial' state before committing
+  // The head has to be open. With Hydra 2 it is open as soon as it is initialized.
   const headState = await hydra.queryHeadState();
-  if (headState.state !== "Initial") {
-    console.log("Head is not in 'Initial' state. Skipping commit example.");
+  if (headState.state !== "Open") {
+    console.log("The head is not open. Skipping commit example.");
     return;
   }
 

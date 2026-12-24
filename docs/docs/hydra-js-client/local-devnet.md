@@ -18,6 +18,8 @@ cd kuber-hydra/devnet
 docker compose ps
 ```
 
+The devnet runs cardano-node 11.2.4 and Hydra 2.5.0. To run other versions, set `CARDANO_NODE_VERSION`, `HYDRA_VERSION` (2.4.0 or newer) or `KUBER_VERSION`.
+
 The `reset-cluster.sh` script creates a new cluster and resets the cluster to a fresh state if one is already running. You can now [start developing](./installation.md).
 
 ### Explanation (step-by-step)

@@ -85,7 +85,7 @@ When running hydra server, all of the endpoints in this doc and in kuber doc wil
   method="POST"
   path="/hydra/abort"
   title="Abort Hydra Head"
-  description="Aborts an existing Hydra Head."
+  description="Aborts a Hydra Head that is not open yet. Hydra 1 only: with Hydra 2 a head is open as soon as it is initialized, and the answer is an error."
   queryParams={[
     { name: "wait", type: "Boolean", description: "If true, the request will wait for the transaction to be confirmed.", optional: true },
   ]}
@@ -121,7 +121,7 @@ When running hydra server, all of the endpoints in this doc and in kuber doc wil
   title="Build Decommit Transaction"
   description="Builds a decommit transaction."
   queryParams={[
-    { name: "txin", type: "Array of T.Text", description: "List of transaction inputs to decommit." },
+    { name: "txin", type: "Array of T.Text", description: "List of transaction inputs to decommit. They must all have the same address." },
   ]}
   responses={[
     { code: "200 OK", description: "Returns TxModal (transaction details)." },

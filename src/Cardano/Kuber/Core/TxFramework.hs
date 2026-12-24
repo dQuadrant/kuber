@@ -60,13 +60,14 @@ import Cardano.Ledger.Shelley.API (Credential (KeyHashObj), KeyHash (KeyHash))
 import Cardano.Ledger.Slot (EpochInfo)
 import Cardano.Slotting.EpochInfo (hoistEpochInfo)
 import Control.Lens ((^.))
+import Control.Monad (when)
 import qualified Data.Aeson as A
 import Data.Bifunctor (Bifunctor (second), first)
 import Data.Either
 import Data.Foldable (foldlM)
 import qualified Data.Foldable as Foldable
 import Data.Functor ((<&>))
-import Data.List (find, intercalate, sortBy)
+import Data.List (find, intercalate, partition, sortBy)
 import Data.Map (Map)
 import qualified Data.Map as Map
 import Data.Maybe (fromJust, fromMaybe, mapMaybe)
@@ -789,7 +790,7 @@ txBuilderToTxBody
             ++ ( case Map.lookup txin availableUtxo of
                    Nothing -> error $ "Collateral input missing in utxo map : " ++ T.unpack (renderTxIn txin)
                    Just (TxOut a v dh _) -> case addressInEraToPaymentKeyHash a of
-                     Just pkh -> (txin, pkh) : accum
+                     Just pkh -> [(txin, pkh)]
                      Nothing -> error "Invalid address type utxo in collateral"
                )
         TxCollateralUtxo (UTxO mp) ->
@@ -1235,8 +1236,11 @@ makeTxProposals conOnward (UTxO utxos) proposals = do
 
                     unProcedure pProcedure = map (\(procedure, witness) -> (procedure, Just witness)) pProcedure
 
+                    procedures = unProcedures ++ map fst scProcedures
                     resolvedMap = map (\(procedure, witness) -> (procedure, Just witness)) resolved
                     nonWitnessProposals = map (\p -> (p, Nothing)) (unProcedures)
+                when (Set.size (Set.fromList procedures) < length procedures) $
+                  Left $ FrameworkError BalancingError "The same proposal is given twice"
                 if null unresolved
                   then
                     let proposal =
@@ -1257,7 +1261,7 @@ makeTxProposals conOnward (UTxO utxos) proposals = do
                         totalDeposit,
                         \eu val -> do
                           exUnitApplied <- mapM (revolveWihExUnits eu val) unresolved
-                          pure $ Just $ Featured conwayOnward (mkTxProposalProcedures ((resolvedMap <> unProcedure exUnitApplied)))
+                          pure $ Just $ Featured conwayOnward (mkTxProposalProcedures (resolvedMap <> unProcedure exUnitApplied <> nonWitnessProposals))
                       )
             )
             (toCardanoEra conOnward)
@@ -1408,7 +1412,7 @@ computeBody beraOnward cpParam@(LedgerProtocolParameters lpparam) utxo bodyConte
         Right $
           if existingLove < minLove
             then
-              ( case Foldable.find (\(tin, utxo) -> extraLove utxo > (minLove - existingLove)) unmatched of
+              ( case Foldable.find (\(tin, utxo) -> extraLove utxo > (minLove - existingLove)) (plain ++ withDatumOrScript) of
                   Just val -> (fst matched ++ [val], snd matched <> txOutValue_ (snd val))
                   Nothing -> matched
               )
@@ -1418,6 +1422,7 @@ computeBody beraOnward cpParam@(LedgerProtocolParameters lpparam) utxo bodyConte
       where
         matched@(utxos, newChange) = minimizeUtxos available change
         unmatched = filter (\(k, _) -> k `notElem` matchedSet) available
+        (plain, withDatumOrScript) = partition (\case (_, TxOut _ _ TxOutDatumNone ReferenceScriptNone) -> True; _ -> False) unmatched
         matchedSet = Set.fromList $ map fst $ fst matched
         -- Current Lovelace amount in the change utxo
         existingLove = case selectAsset (snd matched) AdaAssetId <> selectAsset (txOutValue_ txout) AdaAssetId of

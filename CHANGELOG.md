@@ -1,56 +1,104 @@
 ## v4.3.0 : cardano-api 12 and Cardano Node 11.2 Support
-This release moves Kuber to `cardano-api` 12.
+This release moves Kuber to `cardano-api` 12. It also fixes faults in proposals, votes, minting and Hydra heads.
 
 ### Highlights
 - Upgraded to `cardano-api ^>= 12.0`, `ouroboros-consensus ^>= 6.1` and `ouroboros-network ^>= 3.0`.
-- Raised the default Cardano node image in `docker-compose.yml` to **cardano-node 11.2.4**.
-- Fixed the votes of several voters, the reference scripts of mints and proposals, the metadata of minted tokens, and redeeming in a Hydra head.
+- **cardano-node 11.2.4** is the default in `docker-compose.yml` and in the Hydra devnet.
+- `kuber-hydra` works with **Hydra 2.5.0**.
+- Fixed: the votes of several voters, the keys of proposals, scripts given as `txid#ix`, and the metadata of minted tokens.
 
-### Platform and Compatibility
-- Kuber now speaks node-to-client versions 23 and 24. It needs **cardano-node 10.7 or newer**.
-- Tested with cardano-node 11.0.1 and 11.2.4.
-- Kuber still builds Babbage and Conway transactions only.
-- `cabal.project` no longer pins single Cardano packages. The package index dates decide the versions.
+### Before you upgrade
+- Kuber needs **cardano-node 10.7 or newer**. It speaks node-to-client versions 23 and 24.
+- No HTTP route or field was removed. Some error texts differ.
+- Kuber now refuses some requests that it accepted before. They are listed below.
+- Haskell: `txCertificate`, `txCertificate_` and `CertificateModal` take the `Certificate` type of `Cardano.Api.Experimental.Certificate`. cardano-api removed the old type.
 
-### API and Library Changes
-- `txCertificate`, `txCertificate_` and `CertificateModal` take the `Certificate` type of `Cardano.Api.Experimental.Certificate`. cardano-api removed the old type.
-- A transaction input index above 65535 is refused as invalid.
-- Token `metadata` that a transaction cannot hold, such as `true`, `null` or `1.5`, is refused with `BadMetadata`. Before, it was left out.
-- The JSON that the Haskell client writes for a mint has the metadata of a token next to its amount, where the server reads it.
-- `Cardano.Kuber.Api` exports `txMints`, `TxMintData` and `TxMintingScriptSource`, to mint with token metadata or with a reference script.
-- It also exports `txCollateral` and `txCollateralUtxo`, to choose the collateral, and `txPayToScriptWithDataInTx`, to put a datum into the transaction.
-- The Haskell client says why it cannot read a response of the server.
-- New in the library: `executeRawTxBuilder` and `txBuilderSummary` in `Cardano.Kuber.Api`, and `timestampToSlotEither` in `Cardano.Kuber.Util`.
-- The log has one short line for each transaction that is built: how many inputs, outputs and other parts the request has.
-- The HTTP routes and fields are unchanged. Some error texts differ.
+### Now refused
+- Unknown names in `parameterUpdate`, `updateCommittee` and `newConstitution`. Before, they were ignored.
+- A proposal with two actions, or with one key in two spellings.
+- The same proposal twice in one transaction.
+- `"noconfidence": false`. Before, it was a no-confidence motion.
+- Token `metadata` that a transaction cannot hold, such as `true`, `null` or `1.5`. Before, it was left out.
+- A transaction input index above 65535.
+- A request whose only funds are in a UTxO that it also references. Name that UTxO in `inputs`, too.
+- UTxOs of different addresses in one `GET /hydra/decommit`. Decommit the UTxOs of one address at a time.
 
-### Fixes
+### Proposals and votes
 - Every voter in a transaction gets its own votes. Before, each voter got the votes of all voters.
-- A mint or proposal with `"script": "txid#ix"` finds that script by itself. The UTxO is not needed in `referenceInputs` any more, and a Plutus script gets its collateral.
-- The keys of a simple script that is given as `txid#ix` sign the mint if they are in `selections`, like those of an inline script.
-- A UTxO that is only referenced is never spent to balance the transaction. It is the collateral only if the wallet has no other UTxO for it.
-- Every `txid#ix` in `selections` can be spent. Before, only the last one was used.
+- The voter of a vote can also have the name `key`.
+- Capital letters in the keys of a proposal do not matter. Before, a proposal with `hardFork` instead of `hardfork` became an info action.
+- A given `prevGovAction` also counts for `"noConfidence": true`. Before, it was ignored.
+- `updateCommittee` takes the key `quorum`. The old spelling `qourum` still works.
+- A proposal without a script can be in the same transaction as one with a script.
+- In such a transaction the proposals with a script come first. The ids of the governance actions follow this order.
+- A parameter update reads `MinFeeB` and `MinFeeRefScriptCostPerByte`. Before, they were ignored.
+
+### Minting and scripts
+- A mint or proposal with `"script": "txid#ix"` finds that script by itself. The UTxO is not needed in `referenceInputs` any more.
+- A Plutus script that is given this way gets its collateral.
+- The keys of a simple script that is given this way sign the mint if they are in `selections`, like those of an inline script.
+
+### Metadata
 - The `metadata` of a minted token is added to the transaction, below the policy id and the token name (CIP-25). Before, it was left out.
-- Long texts without spaces in `metadata` are split, too.
+- If the `metadata` of the transaction has the same field, its value is used.
+- Long texts without spaces are split, too.
+- A value in lower-case hex (`0x...`) stays bytes. More than 64 bytes are split into parts of 64 bytes.
+
+### Funds, change and collateral
+- Every `txid#ix` in `selections` can be spent. Before, only the last one was used.
+- A UTxO that is only referenced is not spent. To spend it as well, name it in `inputs`.
+- It is the collateral only if the wallet has no other UTxO for it.
+- The change of a transaction takes a UTxO with a datum or a script only if no other UTxO is enough.
+- Several `collaterals` that are also in `selections` count only once as funds.
 - A transaction that only gets a refund, such as a stake deregistration, takes a UTxO of the wallet as its input. Before, the build stopped with `TxBodyEmptyTxIns`.
-- `/api/v1/time/toslot` answers a time before the chain start with an error message.
-- `MinFeeB` and `MinFeeRefScriptCostPerByte` are read from given protocol parameters and from a parameter update proposal. Before, they were ignored.
 
 ### Hydra
 - `POST /hydra/init` and `POST /hydra/fanout` report success with Hydra 2. Before, they answered with an error although the command worked.
-- `GET /hydra/query/state` describes the state of a running fan-out.
+- If Hydra does not know a command, Kuber answers with the reason. Hydra 2 has no `abort`, for example.
+- `GET /hydra/query/state` describes the states `FanoutProgress` and `Finalized`.
 - A script UTxO in the head can be redeemed. Before, the build stopped with `Unknown scriptHash for Redeeming script`.
 - A key in `inputs` spends the UTxOs of that key only. Before, every UTxO in the head became an input.
 - Collaterals, reference inputs and reference scripts are looked up in the head.
 - The fee of a transaction in the head counts `txFeeFixed` and `minFeeRefScriptCostPerByte` of the head.
-- Devnet: the fee for reference scripts is 0 in the head, like the other fees.
-- Tested with Hydra 2.5.0.
+- `kuber-hydra` writes every line of its log at once.
+
+### Devnet and docker-compose
+- `docker-compose up -d` starts Kuber again. The default network had a space in front of its name.
+- Kuber starts again by itself until the node has created its socket.
+- The devnet in `kuber-hydra/devnet` runs cardano-node 11.2.4 and Hydra 2.5.0 at protocol version 11. Run `./reset-cluster.sh` for a fresh one.
+- Its commits are in the head after a few seconds.
+- Its head takes no fee, now also for reference scripts.
+- `KUBER_VERSION` selects another version of `kuber-hydra`.
+
+### Server
+- `/api/v1/time/toslot` answers a time before the chain start with an error message.
+- The log has one short line for each transaction that is built: how many inputs, outputs and other parts the request has.
+
+### Haskell library and client
+- The client writes mints, proposals and script inputs the way the server reads them.
+- The client also sends the execution units of a script input that is given with its UTxO, and the reference script of a given UTxO.
+- The client reads all protocol parameters of the server. Before, `txFeePerByte` and others had the value 0.
+- The client says why it cannot read a response of the server.
+- `Cardano.Kuber.Api` exports `txMints`, `TxMintData` and `TxMintingScriptSource`, to mint with token metadata or with a reference script.
+- It also exports `txCollateral` and `txCollateralUtxo`, to choose the collateral, and `txPayToScriptWithDataInTx`, to put a datum into the transaction.
+- New: `executeRawTxBuilder` and `txBuilderSummary` in `Cardano.Kuber.Api`, and `timestampToSlotEither` in `Cardano.Kuber.Util`.
+- `cabal.project` no longer pins single Cardano packages. The package index dates decide the versions.
 
 ### Quality
-- Added the test suite `unit`, which builds transactions without a node. Run it with `cabal test unit`.
+- New test suite `unit`: it builds transactions without a node. Run it with `cabal test unit`.
+- It runs on GitHub for every pull request.
 
-##### Libraries
-- cardano-api:12.0
+### Compatibility
+- cardano-api: 12.0
+- cardano-node: 10.7 or newer, tested with 11.0.1 and 11.2.4
+- Hydra: tested with 2.5.0
+- Transactions: Babbage and Conway. Guard scripts and Plutus V4 scripts are refused.
+- Images: `ghcr.io/dquadrant/kuber:v4.3.0` and `ghcr.io/dquadrant/kuber-hydra:v4.3.0`, for amd64 and arm64
+- The files behind the `kuber` tags `v4.1.0` to `v4.2.0` are gone. Use `v4.2.1` or newer.
+
+## v4.2.1 : Images That Can Be Pulled
+- The `ghcr.io/dquadrant/kuber` images can be pulled again, for amd64 and arm64. The files behind the tags `v4.1.0` to `v4.2.0` are gone, so use `v4.2.1` or newer.
+- The code is that of `v4.2.0`.
 
 ## v4.2.0 : Cardano Node 11 Support and Query API Cleanup
 This release builds on `v4.1.2` with a platform upgrade to Cardano node 11, chain-query API cleanup, and stronger integration test coverage.

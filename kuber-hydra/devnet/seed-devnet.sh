@@ -66,7 +66,7 @@ function hnode() {
         --platform linux/amd64 \
         --pull always \
         -v ${SCRIPT_DIR}:/devnet \
-        ghcr.io/cardano-scaling/hydra-node:${HYDRA_VERSION:-2.1.0} -- ${@}
+        ghcr.io/cardano-scaling/hydra-node:${HYDRA_VERSION:-2.5.0} -- ${@}
   fi
 }
 
@@ -173,9 +173,9 @@ function seedAllParticipants() {
     ccli conway transaction build --cardano-mode \
         --change-address ${FAUCET_ADDR} \
         --tx-in ${FAUCET_TXIN} \
-        --tx-out ${ALICE_ADDR}+30000000 \
-        --tx-out ${BOB_ADDR}+30000000 \
-        --tx-out ${CAROL_ADDR}+30000000 \
+        --tx-out ${ALICE_ADDR}+300000000 \
+        --tx-out ${BOB_ADDR}+300000000 \
+        --tx-out ${CAROL_ADDR}+300000000 \
         --tx-out ${ALICE_FUNDS_ADDR}+100000000 \
         --tx-out ${BOB_FUNDS_ADDR}+50000000 \
         --tx-out ${CAROL_FUNDS_ADDR}+25000000 \
@@ -212,9 +212,9 @@ function seedAllParticipants() {
     echo >&2 "Verifying funded addresses..."
     
     # Verify all addresses
-    verifyUTXO "${ALICE_ADDR}" "alice" "30000000"
-    verifyUTXO "${BOB_ADDR}" "bob" "30000000"
-    verifyUTXO "${CAROL_ADDR}" "carol" "30000000"
+    verifyUTXO "${ALICE_ADDR}" "alice" "300000000"
+    verifyUTXO "${BOB_ADDR}" "bob" "300000000"
+    verifyUTXO "${CAROL_ADDR}" "carol" "300000000"
     verifyUTXO "${ALICE_FUNDS_ADDR}" "alice-funds" "100000000"
     verifyUTXO "${BOB_FUNDS_ADDR}" "bob-funds" "50000000"
     verifyUTXO "${CAROL_FUNDS_ADDR}" "carol-funds" "25000000"
@@ -224,9 +224,9 @@ function seedAllParticipants() {
     echo >&2 "Transaction ID: ${SEED_TXID}"
     echo >&2 ""
     echo >&2 "Outputs created:"
-    echo >&2 "  #0: alice         -> 30 Ada"
-    echo >&2 "  #1: bob           -> 30 Ada"
-    echo >&2 "  #2: carol         -> 30 Ada"
+    echo >&2 "  #0: alice         -> 300 Ada"
+    echo >&2 "  #1: bob           -> 300 Ada"
+    echo >&2 "  #2: carol         -> 300 Ada"
     echo >&2 "  #3: alice-funds   -> 100 Ada"
     echo >&2 "  #4: bob-funds     -> 50 Ada"
     echo >&2 "  #5: carol-funds   -> 25 Ada"

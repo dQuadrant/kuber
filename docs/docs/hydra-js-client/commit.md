@@ -1,6 +1,6 @@
 # commit
 
-`commit` is an asynchronous function that commits UTxOs to an initializing Hydra head. This action moves funds from the main chain into the Hydra head, making them available for off-chain transactions.
+`commit` is an asynchronous function that commits UTxOs to an open Hydra head. This action moves funds from the main chain into the Hydra head, making them available for off-chain transactions.
 
 ## Function Signature
 

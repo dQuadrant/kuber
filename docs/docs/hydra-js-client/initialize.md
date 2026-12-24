@@ -1,6 +1,6 @@
 # initialize
 
-`initialize` is an asynchronous function that initiates a Hydra head. This is the first step to open a new Hydra head for off-chain transactions.
+`initialize` is an asynchronous function that initiates a Hydra head. This is the first step to open a new Hydra head for off-chain transactions. With Hydra 2 it is the only step: the head is open right away, and UTxOs are committed to the open head.
 
 ## Function Signature
 

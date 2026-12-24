@@ -12,7 +12,7 @@ docker run -p 8081:8081 \
   -e NETWORK=preprod \
   -v /path/to/socket:/ipc/node.socket \
   -e CARDANO_NODE_SOCKET_PATH=/ipc/node.socket \
-  ghcr.io/dquadrant/kuber:latest
+  ghcr.io/dquadrant/kuber:v4
 ```
 
 ### Run Kuber Hydra (L1  + Hydra L2)
@@ -24,7 +24,7 @@ docker run -p 8081:8081 \
   -e HYDRA_URL=ws://hydra-node:4001 \
   -v /path/to/socket:/ipc/node.socket \
   -e CARDANO_NODE_SOCKET_PATH=/ipc/node.socket \
-  ghcr.io/dquadrant/kuber:latest
+  ghcr.io/dquadrant/kuber:v4
 ```
 
 ## Configuration

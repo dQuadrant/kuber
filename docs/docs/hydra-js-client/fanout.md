@@ -1,6 +1,6 @@
 # fanout
 
-`fanout` is an asynchronous function that initiates the fanout process for a closed Hydra head. This action distributes the final UTxOs from the Hydra head back to the main Cardano chain.
+`fanout` is an asynchronous function that initiates the fanout process for a closed Hydra head. This action distributes the final UTxOs from the Hydra head back to the main Cardano chain. Afterwards the state of the head is `Finalized` with Hydra 2 and `Idle` with Hydra 1. A new head can be opened from both.
 
 ## Function Signature
 

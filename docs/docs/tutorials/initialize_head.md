@@ -22,7 +22,7 @@ console.log(initResponse);
     }
   ],
   "seq": 2,
-  "tag": "HeadIsInitializing",
+  "tag": "HeadIsOpen",
   "timestamp": "2025-05-30T07:29:34.370535241Z"
 }
 ```

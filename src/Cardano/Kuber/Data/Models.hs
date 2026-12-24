@@ -10,6 +10,7 @@
 {-# LANGUAGE UndecidableInstances #-}
 {-# OPTIONS_GHC -Wno-unrecognised-pragmas #-}
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE TupleSections #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE InstanceSigs #-}
@@ -27,7 +28,7 @@ module Cardano.Kuber.Data.Models where
 import Cardano.Api
 import Data.Aeson (KeyValue ((.=)), object, (.!=))
 import Data.Aeson.Types (Parser, Value (Object, String), (.:), (.:?))
-import Data.Functor ( (<&>) )
+import Data.Functor ( ($>), (<&>) )
 import qualified Data.Text as T
 import Data.Text.Conversions (Base16 (Base16), convertText)
 import GHC.Generics (Generic)
@@ -51,10 +52,10 @@ import qualified Cardano.Api.Experimental.Certificate as Exp
 import qualified Data.ByteString as BS
 import Data.Typeable (Typeable)
 import qualified Data.Set as Set
-import Data.Aeson.KeyMap (toHashMap)
 import qualified Data.HashMap.Internal as HM
 import qualified Data.ByteString.Char8 as BS8
 import Control.Applicative ((<|>))
+import Control.Monad (when)
 import Data.Foldable (asum)
 import Data.Map (Map)
 import Data.Bits ((.&.))
@@ -147,20 +148,21 @@ instance ToJSON (LedgerProtocolParameters ConwayEra)where
   toJSON (LedgerProtocolParameters param)=toJSON param
 
 instance Ledger.ConwayEraPParams (ShelleyLedgerEra era) => FromJSON (LedgerProtocolParameters era)where
+  -- The server writes the names of the ledger.
+  parseJSON v@(A.Object obj) | A.member "txFeePerByte" obj = LedgerProtocolParameters <$> A.parseJSON v
   parseJSON (A.Object obj)=
-    let hmap=  A.fromHashMapText $  HM.mapKeys (T.toLower . A.toText ) $ toHashMap obj
-        pparams=Ledger.emptyPParams
-        paramParser :: FromJSON a => T.Text
+    let paramParser :: FromJSON a => T.Text
             -> Lens' (PParams ledgerera) b
             -> (a -> b)
-            -> PParams ledgerera
-            -> Parser (PParams ledgerera)
-        paramParser k f f2 pUpdate   = do
-          minSize <- hmap .:? A.fromText (T.toLower k)
-          pure $ case minSize of
+            -> (A.Object, PParams ledgerera)
+            -> Parser (A.Object, PParams ledgerera)
+        paramParser k f f2 (unread, pUpdate)   = do
+          minSize <- unread .:? A.fromText (T.toLower k)
+          pure (A.delete (A.fromText $ T.toLower k) unread, case minSize of
             Nothing ->  pUpdate
-            Just val ->   pUpdate  & f .~  f2 val
-    in  (   paramParser  "maxblocksize" Ledger.ppMaxBBSizeL id pparams
+            Just val ->   pUpdate  & f .~  f2 val)
+    in  (   lowerCaseKeys obj <&> (, Ledger.emptyPParams)
+        >>= paramParser  "maxblocksize" Ledger.ppMaxBBSizeL id
         >>= paramParser  "minFeeA"   Ledger.ppMinFeeAL id
         >>= paramParser  "minFeeB"   Ledger.ppMinFeeBL id
         >>= paramParser "MinFeeRefScriptCostPerByte" Ledger.ppMinFeeRefScriptCostPerByteL id
@@ -192,7 +194,7 @@ instance Ledger.ConwayEraPParams (ShelleyLedgerEra era) => FromJSON (LedgerProto
         >>= paramParser "GovActionDeposit" Ledger.ppGovActionDepositL id
         >>= paramParser "DRepDeposit" Ledger.ppDRepDepositL id
         >>= paramParser "DRepActivity" Ledger.ppDRepActivityL id
-      ) <&> LedgerProtocolParameters
+      ) >>= \(unread, pparams) -> refuseKeys (`A.member` unread) obj $> LedgerProtocolParameters pparams
   parseJSON _= fail "Expected pParams object"
 
 newtype DrepModal era = DrepModal DRep
@@ -796,10 +798,12 @@ instance ToJSON (AnchorModal era) where
     ]
 
 instance FromJSON  (ConstitutionModal ledgerera) where
-  parseJSON (A.Object o) = do
+  parseJSON (A.Object object) = do
+      refuseKeys (`notElem` ["url", "datahash", "scripthash"]) object
+      o <- lowerCaseKeys object
       url <- o .: "url"
-      dataHash <- o .: "dataHash"
-      scriptHash <- o .:? "scriptHash"
+      dataHash <- o .:? "datahash" >>= maybe (fail "key \"dataHash\" not found") pure
+      scriptHash <- o .:? "scripthash"
       case scriptHash of 
         Just sh -> do 
           let scriptHashLedger = SJust $ sh
@@ -819,12 +823,29 @@ instance FromJSON  (GovActionModal ledgerera) where
 
   parseJSON  _ = fail "Expected GovActionModal Object"
 
+-- | The object with its keys in lower case, to read them in any spelling
+lowerCaseKeys :: A.Object -> Parser A.Object
+lowerCaseKeys object = do
+  let lowered = A.mapKeyVal lowerCase id object
+  when (length lowered < length object) $ fail "A key is given twice, in different spellings"
+  pure lowered
+
+lowerCase :: A.Key -> A.Key
+lowerCase = A.fromText . T.toLower . A.toText
+
+-- | Refuse keys that would be ignored. The condition gets them in lower case.
+refuseKeys :: (A.Key -> Bool) -> A.Object -> Parser ()
+refuseKeys isUnknown object = case filter (isUnknown . lowerCase) $ A.keys object of
+  [] -> pure ()
+  unknown -> fail $ "Invalid key: " ++ intercalate ", " (map A.toString unknown)
+
 instance FromJSON  (ProposalProcedureModal ConwayEra) where
-  parseJSON (A.Object o) = do
+  parseJSON (A.Object object) = do
+    o <- lowerCaseKeys object
     deposit :: Integer <- o.:? "deposit" .!= 0
-    (RewardAcntModal returnAddress) <- o .: "refundAccount"
+    (RewardAcntModal returnAddress) <- o .:? "refundaccount" >>= maybe (fail "key \"refundAccount\" not found") pure
     (AnchorModal anchor) <- o .: "anchor"
-    mUtxoIdModal <- o .:? "prevGovAction"
+    mUtxoIdModal <- o .:? "prevgovaction"
 
     let chain :: FromJSON v =>  A.Key ->( v ->  Parser a) -> Parser a -> Parser a
         chain key mapper onMissing =do
@@ -835,13 +856,11 @@ instance FromJSON  (ProposalProcedureModal ConwayEra) where
         prevGovActionId =case mUtxoIdModal of
             Nothing -> SNothing
             Just (UtxoIdModal ( prevGovTxId, TxIx prevGovTxIx)) -> SJust $ GovPurposeId (GovActionId (toShelleyTxId prevGovTxId) (GovActionIx $ fromIntegral prevGovTxIx))
-        knownKeys = [
-          "refundaccount","deposit","anchor","prevgovaction"
-          ,"newconstitution","noconfidence","info","withdraw","hardfork","updatecommittee","parameterupdate","guardrailscript","script","executionunits"
-          ]
-        extraKeys= Set.difference  (Set.map ( T.unpack . T.toLower) $  Map.keysSet $  A.toMapText o) (Set.fromList knownKeys)
-    if null extraKeys then pure ()
-    else fail $ "Invalid key: " ++ intercalate ", " (Set.toList extraKeys)
+        actionKeys = ["newconstitution","noconfidence","info","withdraw","hardfork","updatecommittee","parameterupdate"]
+        knownKeys = actionKeys ++ ["refundaccount","deposit","anchor","prevgovaction","guardrailscript","script","executionunits"]
+        actions = filter (\key -> maybe False (/= A.Null) $ A.lookup key o) actionKeys
+    refuseKeys (`notElem` knownKeys) object
+    when (length actions > 1) $ fail $ "A proposal can have only one action, but it has: " ++ intercalate ", " (map A.toString actions)
     constitutionHash  <- o .:? "guardrailscript"
     
     let maybeGuardrailScript = toStrictMaybe constitutionHash
@@ -858,23 +877,22 @@ instance FromJSON  (ProposalProcedureModal ConwayEra) where
           ProposalProcedure (Coin deposit) returnAddress  govAction  anchor
     
     where
-        parseUpdateCommittee prevAction (A.Object  obj)= do
+        parseUpdateCommittee prevAction (A.Object  committee)= do
+           refuseKeys (`notElem` ["add","remove","quorum","qourum"]) committee
+           obj <- lowerCaseKeys committee
            addMap  <- obj .:? "add" .!= mempty
            remove  <- obj .:? "remove" .!= mempty
-           qourum <- obj .: "qourum"
+           quorum <- obj .:? "qourum" >>= maybe (obj .: "quorum") pure
+           threshold <- maybe (fail "The quorum must be between 0 and 1") pure $ boundRational quorum
            let toAdd = Map.mapKeys (\(CredentialModal c) -> c) $  Map.map EpochNo addMap
            let toRemove = Set.map (\(CredentialModal c) -> c)  remove
-           pure $ UpdateCommittee prevAction  toRemove toAdd (  unJust $ boundRational qourum)
+           pure $ UpdateCommittee prevAction  toRemove toAdd threshold
         parseUpdateCommittee _ _ = fail "Expected updateCommittee Object"
-
-        unJust (Just a) =a
-        unJust _ = error "asd"
 
         parseNewConstitution prevAction (ConstitutionModal constitution) = pure $ NewConstitution prevAction constitution
 
-        parseNoConfidence prevAction (A.Object o) = do
-           pure $ NoConfidence prevAction
-        parseNoConfidence _ _ = pure $ NoConfidence SNothing
+        parseNoConfidence _ (A.Bool False) = fail "Expected \"noConfidence\" value to be true"
+        parseNoConfidence prevAction _ = pure $ NoConfidence prevAction
 
         parseHardforkInitiation  prevAction(A.Object protObj) = do
           pVersion <- protObj .: "protocolVersion"
@@ -882,12 +900,12 @@ instance FromJSON  (ProposalProcedureModal ConwayEra) where
 
         parseHardforkInitiation prevAction v = do
           pVersion<-parseJSON v
-          pure $ HardForkInitiation SNothing pVersion
+          pure $ HardForkInitiation prevAction pVersion
 
         parseNoConfidenceProposasl prevAction _ = pure $ Ledger.NoConfidence prevAction
 
-        parseTreasuryWithdrawal guardrailScript (A.Object treasuryObj )  = do
-          hmap :: Map (RewardAcntModal ledgerera') Coin <- o .: "withdraw"
+        parseTreasuryWithdrawal guardrailScript treasury@(A.Object _)  = do
+          hmap :: Map (RewardAcntModal ledgerera') Coin <- A.parseJSON treasury
           let
               mapKeysM f hm = mapM (\(k,v)->do
                     k' <- f k
@@ -906,21 +924,19 @@ instance FromJSON  (ProposalProcedureModal ConwayEra) where
 
 
 parseParamUpdate prevGovAction maybeGuardrailScript v@(A.Object obj) = do
-  let hmap=  A.fromHashMapText $  HM.mapKeys (T.toLower . A.toText ) $ toHashMap obj
-  -- pUpdate<- parseJSON v
-  let pParamUpdate=emptyPParamsUpdate
-      paramParser :: (FromJSON a) => T.Text
+  let paramParser :: (FromJSON a) => T.Text
           -> Lens' (PParamsUpdate ledgerera) (StrictMaybe b)
           -> (a -> b)
-          -> PParamsUpdate ledgerera
-          -> Parser (PParamsUpdate ledgerera)
-      paramParser k f f2 pUpdate   = do
-        minSize <- hmap .:? A.fromText (T.toLower k)
-        pure $ case minSize of
+          -> (A.Object, PParamsUpdate ledgerera)
+          -> Parser (A.Object, PParamsUpdate ledgerera)
+      paramParser k f f2 (unread, pUpdate)   = do
+        minSize <- unread .:? A.fromText (T.toLower k)
+        pure (A.delete (A.fromText $ T.toLower k) unread, case minSize of
           Nothing ->  pUpdate
-          Just val ->   pUpdate  & f .~ SJust  (f2 val)
+          Just val ->   pUpdate  & f .~ SJust  (f2 val))
 
-  param :: (PParamsUpdate ledgerera) <-    paramParser  "maxblocksize" ppuMaxBBSizeL id pParamUpdate
+  (unread, param) <-    lowerCaseKeys obj <&> (, emptyPParamsUpdate)
+          >>= paramParser  "maxblocksize" ppuMaxBBSizeL id
           >>= paramParser  "minFeeA"   Ledger.ppuMinFeeAL id
           >>= paramParser  "minFeeB"   Ledger.ppuMinFeeBL id
           >>= paramParser "MinFeeRefScriptCostPerByte" Ledger.ppuMinFeeRefScriptCostPerByteL id
@@ -952,28 +968,34 @@ parseParamUpdate prevGovAction maybeGuardrailScript v@(A.Object obj) = do
           >>= paramParser "GovActionDeposit" Ledger.ppuGovActionDepositL id
           >>= paramParser "DRepDeposit" Ledger.ppuDRepDepositL id
           >>= paramParser "DRepActivity" Ledger.ppuDRepActivityL id
+  -- The type of kuber-client has prevGovAction in here. It is still ignored: it belongs next to the action.
+  refuseKeys (\key -> key /= "prevgovaction" && key `A.member` unread) obj
   -- TODO: Replace SNothing with actual policy
   pure $ ParameterChange  prevGovAction  param maybeGuardrailScript
 
 parseParamUpdate _  _ _ = fail "Expected Protocol Parameter Update Object"
 
+-- | The keys are in the spelling that every version of the server reads.
 instance (era ~  ConwayEra) => ToJSON (ProposalProcedureModal era) where
   toJSON (ProposalProcedureModal (ProposalProcedure (Coin co) refundAccnt ga an))
     = A.object $ ["anchor" .= an, "deposit" .= co , "refundAccount" .= RewardAcntModal refundAccnt ] ++  (case ga of
-   ParameterChange sm ppu govPol -> addPrevGovAction sm [A.fromString "parameterUpdate" .= parameterUpdateJson ppu ]
-   HardForkInitiation sm pv -> addPrevGovAction sm ["hardFork" .= A.object ["protocolVersion" .= pv] ]
-   TreasuryWithdrawals map govPool ->  ["withdraw" .= Map.mapKeys RewardAcntModal map ]
-   NoConfidence sm -> addPrevGovAction sm ["noConfidence" .= True ]
-   UpdateCommittee sm toRemove toAdd quorum -> addPrevGovAction sm  ["updateCommittee" .= A.object (
-                  [ "quorum" .= unboundRational quorum]
+   ParameterChange sm ppu govPol -> addPrevGovAction sm $ ("parameterupdate" .= parameterUpdateJson ppu) : guardrailScript govPol
+   HardForkInitiation sm pv -> addPrevGovAction sm ["hardfork" .= A.object ["protocolVersion" .= pv] ]
+   TreasuryWithdrawals map govPol -> ("withdraw" .= Map.mapKeys RewardAcntModal map) : guardrailScript govPol
+   NoConfidence sm -> addPrevGovAction sm ["noconfidence" .= True ]
+   UpdateCommittee sm toRemove toAdd quorum -> addPrevGovAction sm  ["updatecommittee" .= A.object (
+                  [ "qourum" .= unboundRational quorum]
               ++  (["remove" .= Set.map CredentialModal toRemove | not (null toRemove)])
               ++ (["add" .= Map.mapKeys CredentialModal toAdd | not (null toAdd)])
             )]
-   NewConstitution sm con -> addPrevGovAction sm  ["newConstitution" .= con ]
+   NewConstitution sm (Constitution (Anchor url dataHash) scriptHash) -> addPrevGovAction sm
+      ["newconstitution" .= A.object (["url" .= url, "dataHash" .= dataHash] ++ ["scriptHash" .= hash | SJust hash <- [scriptHash]]) ]
    InfoAction -> ["info" .= True ])
     where
       addPrevGovAction (SJust (GovPurposeId (GovActionId txid (GovActionIx index)))) v = ("prevGovAction"  .=  renderTxIn ( fromShelleyTxIn  $ Ledger.TxIn txid ( Ledger.TxIx $ fromIntegral index))) : v
       addPrevGovAction SNothing v = v
+
+      guardrailScript govPol = ["guardrailscript" .= hash | SJust hash <- [govPol]]
 
       parameterUpdateJson ppu = let
                 paramUpdateField :: (ToJSON a) => A.Key-> Getting (StrictMaybe v) (PParamsUpdate (ShelleyLedgerEra ConwayEra)) (StrictMaybe v)-> (v -> a)-> [A.Pair]
@@ -1179,7 +1201,7 @@ instance IsTxBuilderEra era => FromJSON (TxVote era) where
       govAction <- o .: "govAction" <|> o .: "proposal"
       mAnchor <- o.:? "anchor"
       (VoteModal vote) <- o .: "vote"
-      voter <-  o.: "voter" <|> o .:" key"
+      voter <-  o.: "voter" <|> o .: "key"
       let
           mkTxVote f = do
             pure $ TxVote $ TxVoteL (govActionId govAction) (Ledger.VotingProcedure vote (toStrictMaybe mAnchor)) f

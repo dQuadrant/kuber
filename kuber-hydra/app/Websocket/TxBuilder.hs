@@ -19,6 +19,7 @@ import Data.Aeson
 import qualified Data.Aeson as A
 import qualified Data.ByteString.Lazy as BSL
 import Data.Either
+import Data.List (nub)
 import qualified Data.Map as Map
 import qualified Data.Map.Strict as M
 import Data.Maybe (fromJust, mapMaybe, fromMaybe)
@@ -48,6 +49,7 @@ buildDecommitTx appConfig utxosToDecommit = do
     Just hydraUTxOs -> do
       let hydraTxIns = M.keys (unUTxO hydraUTxOs)
       let notMissing = utxosToDecommit `isSubsetOf` hydraTxIns
+      let addresses = nub [address | (txin, TxOut address _ _ _) <- M.toList (unUTxO hydraUTxOs), txin `elem` utxosToDecommit]
       if not notMissing
         then
           return
@@ -55,6 +57,8 @@ buildDecommitTx appConfig utxosToDecommit = do
             $ FrameworkError
                 NodeQueryError
             $ "Missing UTxOs in Hydra: " <> show (utxosToDecommit `notPresentIn` hydraTxIns)
+        else if length addresses > 1 then
+          return $ Left $ FrameworkError TxValidationError "The UTxOs have different addresses. Decommit the UTxOs of one address at a time"
         else do
           let hydraUTxOsToDecommit = M.filterWithKey (\k _ -> k `elem` utxosToDecommit) (unUTxO hydraUTxOs)
           let txb =

@@ -1,6 +1,6 @@
 # queryHeadState
 
-`queryHeadState` is an asynchronous function that retrieves the current state of the Hydra head. This function is useful for monitoring the lifecycle of the head (e.g., `Idle`, `Initializing`, `Open`, `Closed`, `Fanout`).
+`queryHeadState` is an asynchronous function that retrieves the current state of the Hydra head. This function is useful for monitoring the lifecycle of the head (`Idle`, `Open`, `Closed`, `FanoutProgress`, `Finalized`).
 
 ## Function Signature
 
