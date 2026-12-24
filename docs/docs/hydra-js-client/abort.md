@@ -1,5 +1,9 @@
 # abort
 
+:::note
+Hydra 2 has no abort. A head is open as soon as it is initialized, before anybody commits. To end it, close it and fan it out. With Hydra 2, `abort` fails and names the commands that Hydra knows.
+:::
+
 `abort` is an asynchronous function that aborts the initialization of a Hydra head. This action can be used if the head initialization process is stuck or needs to be cancelled before it reaches the `Open` state.
 
 ## Function Signature

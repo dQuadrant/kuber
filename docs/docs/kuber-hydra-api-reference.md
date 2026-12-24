@@ -85,7 +85,7 @@ When running hydra server, all of the endpoints in this doc and in kuber doc wil
   method="POST"
   path="/hydra/abort"
   title="Abort Hydra Head"
-  description="Aborts an existing Hydra Head."
+  description="Aborts a Hydra Head that is not open yet. Hydra 1 only: with Hydra 2 a head is open as soon as it is initialized, and the answer is an error."
   queryParams={[
     { name: "wait", type: "Boolean", description: "If true, the request will wait for the transaction to be confirmed.", optional: true },
   ]}

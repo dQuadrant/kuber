@@ -9,7 +9,8 @@ This release moves Kuber to `cardano-api` 12.
 ### Platform and Compatibility
 - Kuber now speaks node-to-client versions 23 and 24. It needs **cardano-node 10.7 or newer**.
 - Tested with cardano-node 11.0.1 and 11.2.4.
-- Kuber still builds Babbage and Conway transactions only.
+- Kuber still builds Babbage and Conway transactions only. Guard scripts and Plutus V4 scripts are refused.
+- `docker-compose up -d` starts Kuber again. The default network had a space in front of its name, and Kuber now starts again until the socket of the node exists.
 - `cabal.project` no longer pins single Cardano packages. The package index dates decide the versions.
 
 ### API and Library Changes
@@ -36,11 +37,12 @@ This release moves Kuber to `cardano-api` 12.
 - The voter of a vote can also have the name `key`.
 - A mint or proposal with `"script": "txid#ix"` finds that script by itself. The UTxO is not needed in `referenceInputs` any more, and a Plutus script gets its collateral.
 - The keys of a simple script that is given as `txid#ix` sign the mint if they are in `selections`, like those of an inline script.
-- A UTxO that is only referenced is never spent to balance the transaction. It is the collateral only if the wallet has no other UTxO for it.
+- A UTxO that is only referenced is never spent to balance the transaction. It is the collateral only if the wallet has no other UTxO for it. To spend it as well, name it in `inputs`.
 - Every `txid#ix` in `selections` can be spent. Before, only the last one was used.
 - Several `collaterals` that are also in `selections` count only once as funds.
 - The change of a transaction takes a UTxO with a datum or a script only if no other UTxO is enough.
 - The `metadata` of a minted token is added to the transaction, below the policy id and the token name (CIP-25). Before, it was left out.
+- The `metadata` of a minted token is added to the transaction, below the policy id and the token name (CIP-25). Before, it was left out. If the `metadata` of the transaction has the same field, its value is used.
 - Long texts without spaces in `metadata` are split, too.
 - A value of up to 64 bytes in hex (`0x...`) in `metadata` stays one value.
 - A transaction that only gets a refund, such as a stake deregistration, takes a UTxO of the wallet as its input. Before, the build stopped with `TxBodyEmptyTxIns`.
@@ -57,6 +59,7 @@ This release moves Kuber to `cardano-api` 12.
 - `GET /hydra/query/state` describes the state `Finalized` after the fan-out.
 - kuber-hydra writes every line of its log at once.
 - `GET /hydra/decommit` takes the UTxOs of one address at a time. UTxOs of different addresses are refused.
+- If Hydra does not know a command, Kuber answers with the reason. Before, `POST /hydra/abort?wait=true` never got an answer from Hydra 2, which has no abort.
 - A script UTxO in the head can be redeemed. Before, the build stopped with `Unknown scriptHash for Redeeming script`.
 - A key in `inputs` spends the UTxOs of that key only. Before, every UTxO in the head became an input.
 - Collaterals, reference inputs and reference scripts are looked up in the head.
@@ -71,6 +74,10 @@ This release moves Kuber to `cardano-api` 12.
 
 ##### Libraries
 - cardano-api:12.0
+
+## v4.2.1 : Images That Can Be Pulled
+- The `ghcr.io/dquadrant/kuber` images can be pulled again, for amd64 and arm64. The files behind the tags `v4.1.0` to `v4.2.0` are gone, so use `v4.2.1` or newer.
+- The code is that of `v4.2.0`.
 
 ## v4.2.0 : Cardano Node 11 Support and Query API Cleanup
 This release builds on `v4.1.2` with a platform upgrade to Cardano node 11, chain-query API cleanup, and stronger integration test coverage.
