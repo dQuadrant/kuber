@@ -1,0 +1,36 @@
+name: Unit tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # The image build on master saves this cache.
+      - name: Restore cabal store
+        uses: actions/cache/restore@v5
+        with:
+          path: dist-newstyle/build/docker/cabal-cache
+          key: cabal-amd64-${{ hashFiles('kuber.cabal', 'kuber-hydra/kuber-hydra.cabal') }}
+          restore-keys: |
+            cabal-amd64-
+
+      - name: Cabal update
+        run: ./.ci/build cabal update
+
+      - name: Run the unit tests
+        run: ./.ci/build cabal test unit

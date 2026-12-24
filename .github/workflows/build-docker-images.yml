@@ -152,8 +152,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       packages: write
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
       - name: Set up Docker Buildx
@@ -191,19 +189,3 @@ jobs:
               docker buildx imagetools create -t "${BASE}:${MAJOR_TAG}" "${BASE}:${{ env.COMMIT_SHA }}"
             fi
           fi
-
-      - name: Cleanup temporary hydra arch images
-        run: |
-          OWNER="dquadrant"
-          PACKAGE_NAME="kuber-hydra"
-
-          for ARCH in amd64 arm64; do
-            TAG="${{ env.COMMIT_SHA }}-${ARCH}"
-            VERSION_ID=$(gh api "/orgs/${OWNER}/packages/container/${PACKAGE_NAME}/versions" \
-              --paginate \
-              --jq ".[] | select(.metadata.container.tags[] == \"${TAG}\") | .id")
-            
-            if [ -n "$VERSION_ID" ]; then
-              gh api --method DELETE "/orgs/${OWNER}/packages/container/${PACKAGE_NAME}/versions/${VERSION_ID}"
-            fi
-          done
