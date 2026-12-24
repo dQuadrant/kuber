@@ -143,7 +143,23 @@ tests =
               ]
         tx <- buildTx request
         inputsOf tx @?= Set.fromList [utxo 0x55 0, utxo 0x55 1]
-        parse (A.toJSON request) >>= sameTx request,
+        parse (A.toJSON request) >>= sameTx request
+        -- The same inputs with their UTxOs, and a UTxO of the wallet that has a script
+        UTxO utxos <- offlineUtxos
+        script <- parse plutusScript :: IO TxPlutusScript
+        address <- Parsers.parseAddress wallet
+        let known index = (utxo 0x55 index, utxos Map.! utxo 0x55 index)
+            emptyData = unsafeHashableScriptData $ ScriptDataConstructor 0 []
+            units = Just $ ExecutionUnits {executionSteps = 300000000, executionMemory = 600000}
+            withUtxos =
+              txWalletUtxo (utxo 0x44 1) (utxos Map.! utxo 0x44 1)
+                <> uncurry (txRedeemUtxoWithReferenceScript $ utxo 0x44 0) (known 0) emptyData units
+                <> uncurry txRedeemUtxoWithDatum (known 1) script emptyData emptyData units
+                <> txPayTo address (lovelaceToValue $ L.Coin 12000000)
+        txWithUtxos <- buildTx withUtxos
+        inputsOf txWithUtxos @?= Set.fromList [utxo 0x44 1, utxo 0x55 0, utxo 0x55 1]
+        unitsOf txWithUtxos @?= [L.ExUnits 600000 300000000, L.ExUnits 600000 300000000]
+        parse (A.toJSON withUtxos) >>= sameTx withUtxos,
       testCase "a proposal without a script stays next to one with a script" $ do
         withScript <- readRequest "proposalByReference"
         info <- parse $ proposalOf ["info" A..= True]

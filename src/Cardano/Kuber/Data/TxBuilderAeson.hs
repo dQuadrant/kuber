@@ -412,6 +412,7 @@ collectResolvedInputs v = case v of
                 ++ map (\sd -> "datum" .= scriptDataToJsonDetailedSchema sd) (maybeToList sd)
                 ++ ["redeemer" .= scriptDataToJsonDetailedSchema sd']
                 ++ ["script" .= tvs]
+                ++ ["exUnits" .= units | Just units <- [m_eu]]
       )
       (collectUtxoPair $ UTxO $ uncurry Map.singleton uto)
   TxInputReferenceScriptUtxo refSc sd sd' m_eu uto ->
@@ -423,6 +424,7 @@ collectResolvedInputs v = case v of
                 ++ map (\sd -> "datum" .= scriptDataToJsonDetailedSchema sd) (maybeToList sd)
                 ++ ["redeemer" .= scriptDataToJsonDetailedSchema sd']
                 ++ ["script" .= renderTxIn refSc]
+                ++ ["exUnits" .= units | Just units <- [m_eu]]
       )
       (collectUtxoPair $ UTxO $ uncurry Map.singleton uto)
 
@@ -816,7 +818,7 @@ collectUtxoPair (UTxO uMap) = map txOutToKeyVal $ Map.toList uMap
     toVal (TxOutValueByron l) = toJSON $ lovelaceToValue l
 
     scriptToPair sc = case sc of
-      ReferenceScript rtisidsie sial -> ["inlineScript" .= toHexString @T.Text (case sial of ScriptInAnyLang sl sc' -> serialiseToRawBytes $ hashScript sc')]
+      ReferenceScript _ script -> ["referenceScript" .= script]
       ReferenceScriptNone -> []
 
     -- datumToPair :: KeyValue a => TxOutDatum ctx era -> [a]
