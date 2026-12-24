@@ -27,6 +27,10 @@ This release moves Kuber to `cardano-api` 12.
 ### Hydra
 - `POST /hydra/init` and `POST /hydra/fanout` report success with Hydra 2. Before, they answered with an error although the command worked.
 - `GET /hydra/query/state` describes the state of a running fan-out.
+- A script UTxO in the head can be redeemed. Before, the build stopped with `Unknown scriptHash for Redeeming script`.
+- A key in `inputs` spends the UTxOs of that key only. Before, every UTxO in the head became an input.
+- Collaterals, reference inputs and reference scripts are looked up in the head.
+- The fee of a transaction in the head counts `txFeeFixed` and `minFeeRefScriptCostPerByte` of the head.
 - Tested with Hydra 2.5.0.
 
 ### Quality

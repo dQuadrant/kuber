@@ -28,6 +28,7 @@ import Control.Concurrent.Async (async, wait, cancel)
 import Data.Text.Encoding
 import qualified Data.Text.Encoding as T
 import Websocket.Forwarder
+import Websocket.HeadChain (HeadChain (HeadChain))
 import Websocket.SocketConnection (AppConfig (..), fetch, getLatestMessage, getSnapshotUtxo, getProtocolParameters, getSnapshotUtxo', postDecommit', getHydraIpAndPort, hydraBaseUrl)
 import Websocket.Utils
 import qualified Data.Text.IO as T
@@ -73,7 +74,7 @@ buildDecommitTx appConfig utxosToDecommit = do
           case protocolParamText of
             Left err -> return $ Left err
             Right (hpp :: HydraProtocolParameters) -> do
-              cardanoTxBody <- toCardanoTxBody txb hpp
+              cardanoTxBody <- toCardanoTxBody appConfig hydraUTxOs txb hpp
               case cardanoTxBody of
                 Left fe -> return $ Left fe
                 Right tx -> pure $ Right $ TxModal (InAnyCardanoEra ConwayEra tx)
@@ -114,18 +115,11 @@ hydraProtocolParams appConfig = do
     Left err -> pure $ Left $ FrameworkError ParserError err
     Right (hpp :: HydraProtocolParameters) -> pure $ Right hpp
 
-submitHandler :: Kontract ChainConnectInfo w FrameworkError r -> IO (Either FrameworkError r)
-submitHandler tx = do
-  localChain <- chainInfoFromEnv
-  evaluateKontract localChain tx
-
-toCardanoTxBody :: TxBuilder_ ConwayEra -> HydraProtocolParameters -> IO (Either FrameworkError (Tx ConwayEra))
-toCardanoTxBody txb hpp = do
+toCardanoTxBody :: AppConfig -> UTxO ConwayEra -> TxBuilder_ ConwayEra -> HydraProtocolParameters -> IO (Either FrameworkError (Tx ConwayEra))
+toCardanoTxBody appConfig hydraUTxOs txb hpp = do
   case hydraProtocolParamsToLedgerParams hpp of
     Left fe -> pure $ Left fe
-    Right pp -> do
-      let builtTx = submitHandler $ kBuildRawTx txb pp
-      builtTx
+    Right pp -> evaluateKontract (HeadChain hydraUTxOs $ chainInfo appConfig) $ snd <$> executeRawTxBuilder txb pp
 
 hydraProtocolParamsToLedgerParams :: HydraProtocolParameters -> Either FrameworkError (LedgerProtocolParameters ConwayEra)
 hydraProtocolParamsToLedgerParams hpp = case A.fromJSON hydraParamsJson of
@@ -152,6 +146,7 @@ hydraProtocolParamsToLedgerParams hpp = case A.fromJSON hydraParamsJson of
         , "CostModels" .= costModels hpp
         ]
         ++ opt "CoinsPerUTxOByte" (L.Coin . toInteger <$> utxoCostPerByte hpp)
+        ++ opt "MinFeeRefScriptCostPerByte" (minFeeRefScriptCostPerByte hpp)
         ++ opt "Prices" (executionUnitPrices hpp)
         ++ opt "MaxTxExUnits" (maxTxExecutionUnits hpp)
         ++ opt "MaxBlockExUnits" (maxBlockExecutionUnits hpp)
@@ -170,14 +165,11 @@ hydraProtocolParamsToLedgerParams hpp = case A.fromJSON hydraParamsJson of
 
 rawBuildHydraTx :: AppConfig -> TxBuilder_ ConwayEra -> IO (Either FrameworkError (Tx ConwayEra))
 rawBuildHydraTx appConfig txb = do
-  protocolParamText <- hydraProtocolParams appConfig
-  case protocolParamText of
+  protocolParams <- hydraProtocolParams appConfig
+  allHydraUTxOs <- queryUTxO appConfig [] []
+  case (,) <$> protocolParams <*> allHydraUTxOs of
     Left err -> return $ Left err
-    Right (hpp :: HydraProtocolParameters) -> do
-      cardanoTxBody <- toCardanoTxBody txb hpp
-      case cardanoTxBody of
-        Left fe -> return $ Left fe
-        Right tx -> return $ Right tx
+    Right (hpp, hydraUTxOs) -> toCardanoTxBody appConfig hydraUTxOs txb hpp
 
 queryUTxO :: AppConfig -> [AddressInEra ConwayEra] -> [TxIn] -> IO (Either FrameworkError (UTxO ConwayEra))
 queryUTxO appConfig address txin = do
@@ -230,32 +222,27 @@ toValidHydraTxBuilder appConfig txb submit = do
   selectionUTxOs <- mapM (getUTxOsFromSelection appConfig) selections
   sKeyFromSelections <- mapM getKeysFromSelections selections
   sKeyFromInputs <- mapM getKeysFromInputs inputs
-  inputUTxOs <- mapM (getUTxOFromInputs appConfig) inputs
   let (utxosFromSelections, errorsFromSelections) = (rights selectionUTxOs, lefts selectionUTxOs)
-      (utxosFromInputs, errorsFromInputs) = (rights inputUTxOs, lefts inputUTxOs)
   case specifiedChangeAddress of
     Left err -> return $ Left err
     Right changeAddress -> do
       let selectionTxBuilder =
             mconcat $ map txWalletUtxos utxosFromSelections
-          inputTxBuilder =
-            mconcat $ map txConsumeUtxos utxosFromInputs
           skeyTxBuilder =
             mconcat $ map txSign $ concat sKeyFromSelections <> concat sKeyFromInputs
           changeAddressTxBuilder = txChangeAddress changeAddress
-      if not (null $ errorsFromSelections <> errorsFromInputs)
+      if not (null errorsFromSelections)
         then
           return $
             Left $
               FrameworkError
                 NodeQueryError
-                ("toValidHydraTxBuilder: Error building Hydra Tx." <> concatMap ((++ "\n") . show) (errorsFromSelections <> errorsFromInputs))
+                ("toValidHydraTxBuilder: Error building Hydra Tx." <> concatMap ((++ "\n") . show) errorsFromSelections)
         else do
           let validHydraTxBuilder =
                 -- clearing selections from the original txbuilder becuase the required extration of utxos and signing keys has been done
                 txb {txSelections = []}
                   <> selectionTxBuilder
-                  <> inputTxBuilder
                   <> skeyTxBuilder
                   <> changeAddressTxBuilder
           hPutStrLn stderr $ "Build Hydra transaction, submit " ++ show submit ++ ": " ++ txBuilderSummary validHydraTxBuilder
@@ -298,28 +285,6 @@ getChangeAddressFromSelections selections =
    in case parsedSelectionAddresses of
         [] -> Nothing
         a : _ -> Just a
-
-getUTxOFromInputs :: AppConfig -> TxInput ConwayEra -> IO (Either FrameworkError (UTxO ConwayEra))
-getUTxOFromInputs appConfig inputs = validateTxInUTxOs $ getTxInsAndAddressFromInputs inputs
-  where
-    validateTxInUTxOs :: Either [AddressInEra ConwayEra] [TxIn] -> IO (Either FrameworkError (UTxO ConwayEra))
-    validateTxInUTxOs inputs = do
-      case inputs of
-        Left addrs -> queryUTxO appConfig addrs []
-        Right txins -> queryUTxO appConfig [] txins
-
-    getTxInsAndAddressFromInputs :: TxInput ConwayEra -> Either [AddressInEra ConwayEra] [TxIn]
-    getTxInsAndAddressFromInputs input = case input of
-      TxInputResolved resolvedTxIn -> case resolvedTxIn of
-        TxInputUtxo (UTxO utxoMap) -> Right $ map fst $ M.toList utxoMap
-        TxInputScriptUtxo _ _ _ _ (tin, _) -> Right [tin]
-        TxInputReferenceScriptUtxo tin _ _ _ _ -> Right [tin]
-      TxInputUnResolved unresolvedTxIn -> case unresolvedTxIn of
-        TxInputTxin tin -> Right [tin]
-        TxInputSkey _ -> Right mempty
-        TxInputAddr addr -> Left ([addr] :: [AddressInEra ConwayEra])
-        TxInputScriptTxin _ _ _ _ tin -> Right [tin]
-        TxInputReferenceScriptTxin tin _ _ _ _ -> Right [tin]
 
 getKeysFromInputs :: TxInput ConwayEra -> IO [SigningKey PaymentKey]
 getKeysFromInputs inputs = pure $ case inputs of
