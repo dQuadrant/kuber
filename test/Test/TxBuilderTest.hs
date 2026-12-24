@@ -131,6 +131,17 @@ tests =
         parameters <- protocolParameters
         fromServer <- parse $ A.toJSON parameters
         unLedgerProtocolParameters fromServer @?= unLedgerProtocolParameters parameters,
+      testCase "several collaterals count once" $ do
+        let request lovelace =
+              A.object
+                [ "selections" A..= [wallet],
+                  "collaterals" A..= [T.replicate 64 "1" <> "#0", T.replicate 64 "1" <> "#1"],
+                  "outputs" A..= [A.object ["address" A..= wallet, "value" A..= A.Number lovelace]]
+                ]
+        -- The two collaterals have 200003 ADA, so the payment needs another UTxO, too.
+        tx <- parse (request 200004000000) >>= buildTx
+        assertBool "Not enough inputs" $ Set.size (inputsOf tx) > 1
+        refused "Missing Balance" $ request 300000000000,
       testCase "every protocol parameter is read, in an update and in given parameters" $ do
         models <- costModels
         let values = ("CostModels", "costModels", models) : parameterValues

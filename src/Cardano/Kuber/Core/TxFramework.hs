@@ -790,7 +790,7 @@ txBuilderToTxBody
             ++ ( case Map.lookup txin availableUtxo of
                    Nothing -> error $ "Collateral input missing in utxo map : " ++ T.unpack (renderTxIn txin)
                    Just (TxOut a v dh _) -> case addressInEraToPaymentKeyHash a of
-                     Just pkh -> (txin, pkh) : accum
+                     Just pkh -> [(txin, pkh)]
                      Nothing -> error "Invalid address type utxo in collateral"
                )
         TxCollateralUtxo (UTxO mp) ->
