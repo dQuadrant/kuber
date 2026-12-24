@@ -56,6 +56,8 @@ tests =
         -- The first UTxO can pay, but the change needs a second one.
         inputsOf tx @?= Set.fromList [utxo 0x11 0, utxo 0x11 1]
         referenceInputsOf tx @?= Set.singleton (utxo 0x44 1)
+        withoutSecond <- buildTx $ request {txSelections = [TxSelectableTxIn [utxo 0x11 0, utxo 0x44 1]]} <> txWalletSignKey policyKey
+        inputsOf withoutSecond @?= Set.singleton (utxo 0x11 0)
         collateralOf tx @?= Set.empty
         getTxWitnesses tx @?= [makeShelleyKeyWitness shelleyBasedEra (getTxBody tx) (WitnessPaymentKey policyKey)],
       testCase "a proposal uses the script of a UTxO outside the wallet" $ do
@@ -106,6 +108,12 @@ tests =
       testCase "a proposal that is given twice is refused" $ do
         info <- parse $ proposalOf ["info" A..= True, "deposit" A..= A.Number 1000000]
         build (info <> info) >>= either (const $ pure ()) (const $ assertFailure "It was built"),
+      testCase "the change takes a UTxO with a datum or a script only if no other is enough" $ do
+        let payment selections = parse $ A.object ["selections" A..= (selections :: [T.Text]), "outputs" A..= [A.object ["address" A..= wallet, "value" A..= A.Number 199999500000]]]
+        tx <- payment [wallet] >>= buildTx
+        inputsOf tx @?= Set.fromList [utxo 0x11 0, utxo 0x11 1]
+        onlyWithScript <- payment [T.replicate 64 "1" <> "#0", T.replicate 64 "4" <> "#1"] >>= buildTx
+        inputsOf onlyWithScript @?= Set.fromList [utxo 0x11 0, utxo 0x44 1],
       testCase "protocol parameters keep every fee field" $ do
         parameters <- unLedgerProtocolParameters <$> protocolParameters
         parameters ^. Ledger.ppMinFeeAL @?= L.Coin 44
@@ -131,9 +139,9 @@ tests =
         parse (A.toJSON request) >>= sameTx request,
       testCase "the Haskell functions build the same transactions as JSON" $ do
         token <- Parsers.parseAssetName "Token"
-        wallet <- Parsers.parseAddress "addr_test1qpw57k84mzwmpqyx6n9smye79mxt8rqpfpvx7p6chz95sm7a3aw5tgv4fc9weuwme2u29aerv5hk0m2lkpkgasn7gtxqwen0r7"
+        address <- Parsers.parseAddress wallet
         let unit = unsafeHashableScriptData $ ScriptDataConstructor 0 []
-            mint = txWalletAddress wallet <> txMints [TxMintData (TxMintingReferenceScript (utxo 0x44 0) Nothing (Just unit)) [(token, 1)] Map.empty]
+            mint = txWalletAddress address <> txMints [TxMintData (TxMintingReferenceScript (utxo 0x44 0) Nothing (Just unit)) [(token, 1)] Map.empty]
         readRequest "mintByPlutusReference" >>= sameTx mint
         withCollateral <- buildTx $ mint <> txCollateral (utxo 0x11 0)
         collateralOf withCollateral @?= Set.singleton (utxo 0x11 0)
@@ -142,14 +150,14 @@ tests =
             A.object
               [ "outputs"
                   A..= [ A.object
-                           [ "address" A..= serialiseAddress wallet,
+                           [ "address" A..= wallet,
                              "value" A..= A.Number 5000000,
                              "datum" A..= A.object ["constructor" A..= A.Number 0, "fields" A..= ([] :: [Int])],
                              "inlineDatum" A..= False
                            ]
                        ]
               ]
-        sameTx (txWalletAddress wallet <> txPayToScriptWithDataInTx wallet (lovelaceToValue $ L.Coin 5000000) unit) (txWalletAddress wallet <> payment),
+        sameTx (txWalletAddress address <> txPayToScriptWithDataInTx address (lovelaceToValue $ L.Coin 5000000) unit) (txWalletAddress address <> payment),
       testCase "a long text in the metadata is split into parts of 64 bytes" $
         forM_ [T.replicate 17 "🙂", T.replicate 9 "words 🙂🙂🙂🙂 ", " " <> T.replicate 30 "語🙂", T.replicate 99 "ab"] $ \text -> do
           let parts = case Map.elems $ splitMetadataStrings $ Map.singleton 1 $ A.String text of
@@ -232,8 +240,9 @@ proposalActions =
 valueOf :: T.Text -> A.Value
 valueOf name = head [value | (key, value, _) <- proposalActions, key == name]
 
--- | The stake address of the wallet in utxos.json
-stakeAddress :: T.Text
+-- | The address and the stake address of the wallet in utxos.json
+wallet, stakeAddress :: T.Text
+wallet = "addr_test1qpw57k84mzwmpqyx6n9smye79mxt8rqpfpvx7p6chz95sm7a3aw5tgv4fc9weuwme2u29aerv5hk0m2lkpkgasn7gtxqwen0r7"
 stakeAddress = "stake_test1urwc7h295x25uzhv78du4w9z7u3k2tm8a40mqmywcfly9nq4ahkk4"
 
 actionsOf :: Tx ConwayEra -> [L.GovAction (ShelleyLedgerEra ConwayEra)]

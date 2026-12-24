@@ -14,6 +14,17 @@
     }
   },
   {
+    "address": "addr_test1qpw57k84mzwmpqyx6n9smye79mxt8rqpfpvx7p6chz95sm7a3aw5tgv4fc9weuwme2u29aerv5hk0m2lkpkgasn7gtxqwen0r7",
+    "txin": "1111111111111111111111111111111111111111111111111111111111111111#2",
+    "value": {
+      "lovelace": 5000000
+    },
+    "inlineDatum": {
+      "constructor": 0,
+      "fields": []
+    }
+  },
+  {
     "address": "addr_test1vrxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenqy39q57",
     "txin": "4444444444444444444444444444444444444444444444444444444444444444#0",
     "value": {

@@ -67,7 +67,7 @@ import Data.Either
 import Data.Foldable (foldlM)
 import qualified Data.Foldable as Foldable
 import Data.Functor ((<&>))
-import Data.List (find, intercalate, sortBy)
+import Data.List (find, intercalate, partition, sortBy)
 import Data.Map (Map)
 import qualified Data.Map as Map
 import Data.Maybe (fromJust, fromMaybe, mapMaybe)
@@ -1412,7 +1412,7 @@ computeBody beraOnward cpParam@(LedgerProtocolParameters lpparam) utxo bodyConte
         Right $
           if existingLove < minLove
             then
-              ( case Foldable.find (\(tin, utxo) -> extraLove utxo > (minLove - existingLove)) unmatched of
+              ( case Foldable.find (\(tin, utxo) -> extraLove utxo > (minLove - existingLove)) (plain ++ withDatumOrScript) of
                   Just val -> (fst matched ++ [val], snd matched <> txOutValue_ (snd val))
                   Nothing -> matched
               )
@@ -1422,6 +1422,7 @@ computeBody beraOnward cpParam@(LedgerProtocolParameters lpparam) utxo bodyConte
       where
         matched@(utxos, newChange) = minimizeUtxos available change
         unmatched = filter (\(k, _) -> k `notElem` matchedSet) available
+        (plain, withDatumOrScript) = partition (\case (_, TxOut _ _ TxOutDatumNone ReferenceScriptNone) -> True; _ -> False) unmatched
         matchedSet = Set.fromList $ map fst $ fst matched
         -- Current Lovelace amount in the change utxo
         existingLove = case selectAsset (snd matched) AdaAssetId <> selectAsset (txOutValue_ txout) AdaAssetId of
