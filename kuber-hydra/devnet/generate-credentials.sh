@@ -41,12 +41,12 @@ function ccli() {
   if [[ -x ${CCLI_CMD} ]]; then
       ${CCLI_CMD} ${@}
   else
-      docker run --rm -it \
+      docker run --rm \
           --user "$(id -u):$(id -g)" \
           --workdir /devnet \
           -v ${SCRIPT_DIR}:/devnet \
           --entrypoint="sh" \
-          ghcr.io/intersectmbo/cardano-node:${CARDANO_NODE_VERSION:-11.0.1} \
+          ghcr.io/intersectmbo/cardano-node:${CARDANO_NODE_VERSION:-11.2.4} \
           -c 'cardano-cli "$@"' sh "$@"
     fi
 }
@@ -59,12 +59,12 @@ function hnode() {
   if [[ -n ${HYDRA_NODE_CMD} ]]; then
       ${HYDRA_NODE_CMD} ${@} 
   else
-      docker run --rm -it \
+      docker run --rm \
                 --platform linux/amd64 \
                 --user "$(id -u):$(id -g)" \
         --workdir /devnet \
         -v ${SCRIPT_DIR}/:/devnet/ \
-      ghcr.io/cardano-scaling/hydra-node:${HYDRA_VERSION:-2.1.0} \
+      ghcr.io/cardano-scaling/hydra-node:${HYDRA_VERSION:-2.5.0} \
       ${@}
   fi
 }

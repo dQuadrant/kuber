@@ -62,6 +62,8 @@ This release moves Kuber to `cardano-api` 12.
 - Collaterals, reference inputs and reference scripts are looked up in the head.
 - The fee of a transaction in the head counts `txFeeFixed` and `minFeeRefScriptCostPerByte` of the head.
 - Devnet: the fee for reference scripts is 0 in the head, like the other fees.
+- The devnet in `kuber-hydra/devnet` runs **cardano-node 11.2.4** and **Hydra 2.5.0** by default, at protocol version 11. Run `./reset-cluster.sh` for a fresh one.
+- Its commits are in the head after a few seconds. `KUBER_VERSION` selects another version of `kuber-hydra`.
 - Tested with Hydra 2.5.0.
 
 ### Quality
