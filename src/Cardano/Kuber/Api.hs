@@ -46,6 +46,7 @@ module Cardano.Kuber.Api(
     ,   txPayToPkh
     ,   txPayToScript
     ,   txPayToScriptWithData 
+    ,   txPayToScriptWithDataInTx
     ,   txPayToScriptWithReference
     ,   txPayToScriptWithDataAndReference
     ,   txPayToWithReferenceScript
@@ -53,6 +54,15 @@ module Cardano.Kuber.Api(
     -- *** Minting functions
     ,   txMintSimpleScript
     ,   txMintPlutusScript
+    -- | Mint with metadata for the tokens, or with the script of another UTxO
+    ,   txMints
+    ,   TxMintData(..)
+    ,   TxMintingScriptSource(..)
+
+
+    -- *** Collateral. If none is given, it is automatically selected from the wallet.
+    ,   txCollateral
+    ,   txCollateralUtxo
 
 
 
@@ -117,6 +127,7 @@ module Cardano.Kuber.Api(
     ,   txPayToPkh_
     ,   txPayToScript_
     ,   txPayToScriptWithData_
+    ,   txPayToScriptWithDataInTx_
     ,   txPayToScriptWithReference_
     ,   txPayToScriptWithDataAndReference_
     ,   txPayToWithReferenceScript_
@@ -124,6 +135,11 @@ module Cardano.Kuber.Api(
     -- *** Minting functions
     ,   txMintSimpleScript_
     ,   txMintPlutusScript_
+
+
+    -- *** Collateral
+    ,   txCollateral_
+    ,   txCollateralUtxo_
 
 
 
