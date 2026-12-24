@@ -102,6 +102,10 @@ tests =
           tx <- buildTx request
           map previousOf (actionsOf tx) @?= [Just $ proposal 0x22 0]
           parse (A.toJSON request) >>= sameTx request,
+      testCase "a parameter update can have the prevGovAction of kuber-client" $ do
+        let update fields = proposalOf ["parameterUpdate" A..= A.object ("maxTxSize" A..= A.Number 16400 : fields)]
+        request <- parse $ update []
+        parse (update ["prevGovAction" A..= A.String ""]) >>= sameTx request,
       testCase "a wrong proposal is refused with the reason" $
         forM_
           [ ("only one action", ["info" A..= True, "hardFork" A..= valueOf "hardFork"]),
@@ -393,7 +397,6 @@ stakeAddress = "stake_test1urwc7h295x25uzhv78du4w9z7u3k2tm8a40mqmywcfly9nq4ahkk4
 actionsOf :: Tx ConwayEra -> [L.GovAction (ShelleyLedgerEra ConwayEra)]
 actionsOf tx = Ledger.pProcGovAction <$> toList (ledgerBody tx ^. Ledger.proposalProceduresTxBodyL)
 
--- | The execution units of the scripts
 -- | The action that must be the last one before this action
 previousOf :: L.GovAction (ShelleyLedgerEra ConwayEra) -> Maybe L.GovActionId
 previousOf = \case
@@ -407,6 +410,7 @@ previousOf = \case
     idOf :: L.StrictMaybe (Ledger.GovPurposeId purpose) -> Maybe L.GovActionId
     idOf = fmap Ledger.unGovPurposeId . L.strictMaybeToMaybe
 
+-- | The execution units of the scripts
 unitsOf :: Tx ConwayEra -> [L.ExUnits]
 unitsOf (ShelleyTx _ tx) = map snd $ Map.elems $ Ledger.unRedeemers $ tx ^. Ledger.witsTxL . Ledger.rdmrsTxWitsL
 

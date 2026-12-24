@@ -968,7 +968,8 @@ parseParamUpdate prevGovAction maybeGuardrailScript v@(A.Object obj) = do
           >>= paramParser "GovActionDeposit" Ledger.ppuGovActionDepositL id
           >>= paramParser "DRepDeposit" Ledger.ppuDRepDepositL id
           >>= paramParser "DRepActivity" Ledger.ppuDRepActivityL id
-  refuseKeys (`A.member` unread) obj
+  -- The type of kuber-client has prevGovAction in here. It is still ignored: it belongs next to the action.
+  refuseKeys (\key -> key /= "prevgovaction" && key `A.member` unread) obj
   -- TODO: Replace SNothing with actual policy
   pure $ ParameterChange  prevGovAction  param maybeGuardrailScript
 
