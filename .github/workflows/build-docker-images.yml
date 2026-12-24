@@ -207,36 +207,3 @@ jobs:
               gh api --method DELETE "/orgs/${OWNER}/packages/container/${PACKAGE_NAME}/versions/${VERSION_ID}"
             fi
           done
-
-  cleanup:
-    # Run after both manifest and manifest-hydra complete.
-    # This ensures the arch-specific base images are not deleted before build-hydra uses them.
-    if: ${{ !github.event.repository.fork }}
-    needs: [manifest, manifest-hydra]
-    runs-on: ubuntu-latest
-    permissions:
-      packages: write
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-    steps:
-      - name: Cleanup temporary kuber architecture images
-        run: |
-          OWNER="dquadrant"
-          PACKAGE_NAME="kuber"
-
-          for ARCH in amd64 arm64; do
-            TAG="${{ env.COMMIT_SHA }}-${ARCH}"
-            echo "Searching for version ID for tag: ${TAG}"
-
-            VERSION_ID=$(gh api "/orgs/${OWNER}/packages/container/${PACKAGE_NAME}/versions" \
-              --paginate \
-              --jq ".[] | select(.metadata.container.tags[] == \"${TAG}\") | .id")
-
-            if [ -n "$VERSION_ID" ]; then
-              echo "Deleting temporary arch tag ${TAG} (ID: ${VERSION_ID})"
-              gh api --method DELETE "/orgs/${OWNER}/packages/container/${PACKAGE_NAME}/versions/${VERSION_ID}"
-            else
-              echo "Tag ${TAG} not found, skipping."
-            fi
-          done
