@@ -105,7 +105,10 @@ tests =
                 [A.Array values] -> [part | A.String part <- toList values]
                 _ -> []
           T.concat parts @?= text
-          assertBool (show parts) $ all ((<= 64) . BS.length . encodeUtf8) parts
+          assertBool (show parts) $ all ((<= 64) . BS.length . encodeUtf8) parts,
+      testCase "a refund alone does not leave the transaction without an input" $ do
+        tx <- readRequest "deregisterStake" >>= buildTx
+        inputsOf tx @?= Set.singleton (utxo 0x11 0)
     ]
 
 -- | Build a transaction. The functions of the ledger check that it is balanced, and that its fee is enough but not much too high.

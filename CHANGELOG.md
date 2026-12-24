@@ -28,6 +28,7 @@ This release moves Kuber to `cardano-api` 12.
 - Every `txid#ix` in `selections` can be spent. Before, only the last one was used.
 - The `metadata` of a minted token is added to the transaction, below the policy id and the token name (CIP-25). Before, it was left out.
 - Long texts without spaces in `metadata` are split, too.
+- A transaction that only gets a refund, such as a stake deregistration, takes a UTxO of the wallet as its input. Before, the build stopped with `TxBodyEmptyTxIns`.
 - `MinFeeB` and `MinFeeRefScriptCostPerByte` are read from given protocol parameters and from a parameter update proposal. Before, they were ignored.
 
 ### Hydra

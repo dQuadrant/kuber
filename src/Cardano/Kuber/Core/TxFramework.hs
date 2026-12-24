@@ -443,6 +443,7 @@ txBuilderToTxBody
               (txBodyContentf exunitResult onMissing)
               txChangeAddr
               compulsarySignatories
+              (null builderInputUtxo)
               fixedInputSum
               availableInputs
               fixedOutputs
@@ -1308,6 +1309,7 @@ computeBody ::
   ([TxIn] -> [TxOut CtxTx era] -> Coin -> Either FrameworkError (TxBodyContent BuildTx era)) ->
   AddressInEra era ->
   Set (Hash PaymentKey) ->
+  Bool ->
   Value ->
   [(TxIn, TxOut CtxUTxO era)] ->
   [TxOutput (TxOut CtxTx era)] ->
@@ -1315,7 +1317,7 @@ computeBody ::
   Either
     FrameworkError
     (TxBody era, Set (Hash PaymentKey), Coin)
-computeBody beraOnward cpParam@(LedgerProtocolParameters lpparam) utxo bodyContentf changeAddr signatories fixedInputSum availableInputs fixedOutputs fee = do
+computeBody beraOnward cpParam@(LedgerProtocolParameters lpparam) utxo bodyContentf changeAddr signatories needsInput fixedInputSum availableInputs fixedOutputs fee = do
   -- Debug.traceM $ "ComputeBody:"
   --            ++  "\n mintValue: " ++ show txMintValue'
   --            ++  "\n fee: " ++ show fee
@@ -1326,10 +1328,14 @@ computeBody beraOnward cpParam@(LedgerProtocolParameters lpparam) utxo bodyConte
       pure $ mkChangeUtxo zeroValue
     Just to -> pure to
 
-  (extraUtxos, change) <- selectUtxosConsideringChange mEraOnward (txoutMinLovelace lpparam) (toCtxUTxOTxOut changeTxOut) availableInputs startingChange
+  selected <- selectUtxosConsideringChange mEraOnward (txoutMinLovelace lpparam) (toCtxUTxOTxOut changeTxOut) availableInputs startingChange
   -- Debug.traceM $ " change: " ++ show change
   -- Debug.traceM $ " Utxos : " ++ BS8.unpack (prettyPrintJSON extraUtxos )
-  let maxChange = utxoListSum availableInputs <> startingChange
+  let (extraUtxos, change) = case selected of
+        -- A refund can pay for everything, but a transaction must have an input.
+        ([], refund) | needsInput -> let input = take 1 $ reverse availableInputs in (input, refund <> utxoListSum input)
+        _ -> selected
+      maxChange = utxoListSum availableInputs <> startingChange
       missing = filterNegativeQuantity maxChange
 
       (feeUsed, changeUsed, outputs) = updateOutputs mEraOnward fee change fixedOutputs
