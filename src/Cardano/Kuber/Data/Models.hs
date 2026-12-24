@@ -148,6 +148,8 @@ instance ToJSON (LedgerProtocolParameters ConwayEra)where
   toJSON (LedgerProtocolParameters param)=toJSON param
 
 instance Ledger.ConwayEraPParams (ShelleyLedgerEra era) => FromJSON (LedgerProtocolParameters era)where
+  -- The server writes the names of the ledger.
+  parseJSON v@(A.Object obj) | A.member "txFeePerByte" obj = LedgerProtocolParameters <$> A.parseJSON v
   parseJSON (A.Object obj)=
     let hmap=  A.fromHashMapText $  HM.mapKeys (T.toLower . A.toText ) $ toHashMap obj
         pparams=Ledger.emptyPParams

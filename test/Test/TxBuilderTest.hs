@@ -114,6 +114,10 @@ tests =
         inputsOf tx @?= Set.fromList [utxo 0x11 0, utxo 0x11 1]
         onlyWithScript <- payment [T.replicate 64 "1" <> "#0", T.replicate 64 "4" <> "#1"] >>= buildTx
         inputsOf onlyWithScript @?= Set.fromList [utxo 0x11 0, utxo 0x44 1],
+      testCase "the Haskell client reads the protocol parameters of the server" $ do
+        parameters <- protocolParameters
+        fromServer <- parse $ A.toJSON parameters
+        unLedgerProtocolParameters fromServer @?= unLedgerProtocolParameters parameters,
       testCase "protocol parameters keep every fee field" $ do
         parameters <- unLedgerProtocolParameters <$> protocolParameters
         parameters ^. Ledger.ppMinFeeAL @?= L.Coin 44

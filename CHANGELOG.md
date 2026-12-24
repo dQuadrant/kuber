@@ -21,6 +21,7 @@ This release moves Kuber to `cardano-api` 12.
 - A proposal with two actions is refused.
 - `Cardano.Kuber.Api` exports `txMints`, `TxMintData` and `TxMintingScriptSource`, to mint with token metadata or with a reference script.
 - It also exports `txCollateral` and `txCollateralUtxo`, to choose the collateral, and `txPayToScriptWithDataInTx`, to put a datum into the transaction.
+- The Haskell client reads all protocol parameters of the server. Before, `txFeePerByte` and others had the value 0.
 - The Haskell client says why it cannot read a response of the server.
 - New in the library: `executeRawTxBuilder` and `txBuilderSummary` in `Cardano.Kuber.Api`, and `timestampToSlotEither` in `Cardano.Kuber.Util`.
 - The log has one short line for each transaction that is built: how many inputs, outputs and other parts the request has.
