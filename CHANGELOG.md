@@ -22,6 +22,7 @@ This release moves Kuber to `cardano-api` 12.
 - A mint or proposal with `"script": "txid#ix"` finds that script by itself. The UTxO is not needed in `referenceInputs` any more, and a Plutus script gets its collateral.
 - The keys of a simple script that is given as `txid#ix` sign the mint if they are in `selections`, like those of an inline script.
 - A UTxO that is only referenced is never spent to balance the transaction. It is the collateral only if the wallet has no other UTxO for it.
+- `MinFeeB` and `MinFeeRefScriptCostPerByte` are read from given protocol parameters and from a parameter update proposal. Before, they were ignored.
 
 ### Hydra
 - `POST /hydra/init` and `POST /hydra/fanout` report success with Hydra 2. Before, they answered with an error although the command worked.

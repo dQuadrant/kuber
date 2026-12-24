@@ -1,4 +1,5 @@
 {-# LANGUAGE GADTs #-}
+{-# LANGUAGE OverloadedStrings #-}
 
 -- | Builds the requests in TransactionJSON on the offline chain and looks at the resulting transactions.
 module Test.TxBuilderTest (tests) where
@@ -7,13 +8,16 @@ import Cardano.Api
 import qualified Cardano.Api.Ledger as L
 import Cardano.Kuber.Api
 import qualified Cardano.Ledger.Api as Ledger
-import Control.Lens ((^.))
+import Control.Lens ((&), (.~), (^.))
+import qualified Data.Aeson as A
 import qualified Data.ByteString as BS
+import Data.Foldable (toList)
 import Data.Map (Map)
 import qualified Data.Map as Map
 import Data.Maybe (fromJust)
 import Data.Set (Set)
 import qualified Data.Set as Set
+import qualified Data.Text as T
 import Data.Word (Word16, Word8)
 import Test.OfflineChain
 import Test.Tasty
@@ -52,7 +56,32 @@ tests =
         collateralOf tx @?= Set.singleton (utxo 0x11 1)
         spendingIt <- buildTx $ request <> txConsumeTxIn (utxo 0x44 0)
         assertBool "The script UTxO is not spent" $ utxo 0x44 0 `Set.member` inputsOf spendingIt
-        referenceInputsOf spendingIt @?= Set.empty
+        referenceInputsOf spendingIt @?= Set.empty,
+      testCase "protocol parameters keep every fee field" $ do
+        parameters <- unLedgerProtocolParameters <$> protocolParameters
+        parameters ^. Ledger.ppMinFeeAL @?= L.Coin 44
+        parameters ^. Ledger.ppMinFeeBL @?= L.Coin 155381
+        parameters ^. Ledger.ppMinFeeRefScriptCostPerByteL @?= perByte 15,
+      testCase "a parameter update keeps every fee field" $ do
+        request <-
+          parse $
+            A.object
+              [ "selections" A..= [T.replicate 64 "1" <> "#0"],
+                "proposals"
+                  A..= [ A.object
+                           [ "refundAccount" A..= A.String "stake_test1urwc7h295x25uzhv78du4w9z7u3k2tm8a40mqmywcfly9nq4ahkk4",
+                             "anchor" A..= A.object ["url" A..= A.String "https://example.com", "dataHash" A..= T.replicate 64 "0"],
+                             "parameterupdate" A..= A.object ["minFeeA" A..= A.Number 45, "minFeeB" A..= A.Number 200000, "minFeeRefScriptCostPerByte" A..= A.Number 20]
+                           ]
+                       ]
+              ]
+        tx <- buildTx request
+        [update | Ledger.ParameterChange _ update _ <- Ledger.pProcGovAction <$> toList (ledgerBody tx ^. Ledger.proposalProceduresTxBodyL)]
+          @?= [ Ledger.emptyPParamsUpdate
+                  & Ledger.ppuMinFeeAL .~ L.SJust (L.Coin 45)
+                  & Ledger.ppuMinFeeBL .~ L.SJust (L.Coin 200000)
+                  & Ledger.ppuMinFeeRefScriptCostPerByteL .~ L.SJust (perByte 20)
+              ]
     ]
 
 -- | Build a transaction. The functions of the ledger check that it is balanced, and that its fee is enough but not much too high.
@@ -72,6 +101,11 @@ buildTx request = do
 readRequest :: FilePath -> IO TxBuilder
 readRequest = readTransactionJson
 
+parse :: (A.FromJSON a) => A.Value -> IO a
+parse json = case A.fromJSON json of
+  A.Success value -> pure value
+  A.Error message -> assertFailure message
+
 votesOf :: Tx ConwayEra -> Map L.Voter (Map L.GovActionId L.Vote)
 votesOf tx = Map.map (Map.map L.vProcVote) $ L.unVotingProcedures $ ledgerBody tx ^. L.votingProceduresTxBodyL
 
@@ -82,6 +116,9 @@ collateralOf tx = Set.map fromShelleyTxIn $ ledgerBody tx ^. Ledger.collateralIn
 
 ledgerBody :: Tx ConwayEra -> L.TxBody L.TopTx (ShelleyLedgerEra ConwayEra)
 ledgerBody tx = case getTxBody tx of ShelleyTxBody _ body _ _ _ _ -> body
+
+perByte :: Rational -> L.NonNegativeInterval
+perByte = fromJust . L.boundRational
 
 -- | The key of the simple script in utxos.json
 policyKey :: SigningKey PaymentKey

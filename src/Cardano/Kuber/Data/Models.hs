@@ -162,6 +162,8 @@ instance Ledger.ConwayEraPParams (ShelleyLedgerEra era) => FromJSON (LedgerProto
             Just val ->   pUpdate  & f .~  f2 val
     in  (   paramParser  "maxblocksize" Ledger.ppMaxBBSizeL id pparams
         >>= paramParser  "minFeeA"   Ledger.ppMinFeeAL id
+        >>= paramParser  "minFeeB"   Ledger.ppMinFeeBL id
+        >>= paramParser "MinFeeRefScriptCostPerByte" Ledger.ppMinFeeRefScriptCostPerByteL id
         >>= paramParser "MaxBBSize" Ledger.ppMaxBBSizeL id
         >>= paramParser "MaxTxSize" Ledger.ppMaxTxSizeL id
         >>= paramParser "MaxBHSize" Ledger.ppMaxBHSizeL id
@@ -920,6 +922,8 @@ parseParamUpdate prevGovAction maybeGuardrailScript v@(A.Object obj) = do
 
   param :: (PParamsUpdate ledgerera) <-    paramParser  "maxblocksize" ppuMaxBBSizeL id pParamUpdate
           >>= paramParser  "minFeeA"   Ledger.ppuMinFeeAL id
+          >>= paramParser  "minFeeB"   Ledger.ppuMinFeeBL id
+          >>= paramParser "MinFeeRefScriptCostPerByte" Ledger.ppuMinFeeRefScriptCostPerByteL id
           >>= paramParser "MaxBBSize" Ledger.ppuMaxBBSizeL id
           >>= paramParser "MaxTxSize" Ledger.ppuMaxTxSizeL id
           >>= paramParser "MaxBHSize" Ledger.ppuMaxBHSizeL id
@@ -978,6 +982,9 @@ instance (era ~  ConwayEra) => ToJSON (ProposalProcedureModal era) where
                   SNothing -> []
             in A.object $
              paramUpdateField "Maxblocksize" Ledger.ppuMaxBBSizeL id
+          <> paramUpdateField "MinFeeA" Ledger.ppuMinFeeAL id
+          <> paramUpdateField "MinFeeB" Ledger.ppuMinFeeBL id
+          <> paramUpdateField "MinFeeRefScriptCostPerByte" Ledger.ppuMinFeeRefScriptCostPerByteL id
           <> paramUpdateField "MaxBBSize" Ledger.ppuMaxBBSizeL id
           <> paramUpdateField "MaxTxSize" Ledger.ppuMaxTxSizeL id
           <> paramUpdateField "MaxBHSize" Ledger.ppuMaxBHSizeL id

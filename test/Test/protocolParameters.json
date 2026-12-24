@@ -1,6 +1,7 @@
 {
   "MinFeeA": 44,
   "MinFeeB": 155381,
+  "MinFeeRefScriptCostPerByte": 15,
   "MaxTxSize": 16384,
   "MaxValSize": 5000,
   "KeyDeposit": 2000000,
