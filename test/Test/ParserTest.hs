@@ -34,6 +34,7 @@ tests =
   ,  parseutxoWithOnlyLovelace
   ,  parseUtxoWithAsset
   , parseAssetIdTest
+  , parseAssetIdHex
   , submitTxModalJsonShape
 
   ]

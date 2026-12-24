@@ -9,7 +9,7 @@ import Cardano.Api
 import qualified Cardano.Api.Ledger as L
 import Cardano.Kuber.Api
 import qualified Cardano.Kuber.Data.Parsers as Parsers
-import Cardano.Kuber.Util (splitMetadataStrings, timestampToSlotEither)
+import Cardano.Kuber.Util (addressInEraToPaymentKeyHash, splitMetadataStrings, timestampToSlotEither)
 import qualified Cardano.Ledger.Api as Ledger
 import Control.Lens ((&), (.~), (^.))
 import Control.Monad (foldM, forM, forM_)
@@ -22,7 +22,7 @@ import Data.Foldable (toList)
 import Data.List (isInfixOf)
 import Data.Map (Map)
 import qualified Data.Map as Map
-import Data.Maybe (fromJust)
+import Data.Maybe (fromJust, mapMaybe)
 import Data.Set (Set)
 import qualified Data.Set as Set
 import qualified Data.Text as T
@@ -43,15 +43,16 @@ tests =
             [ (dRep 0xaa, Map.fromList [(proposal 0x22 0, L.VoteYes), (proposal 0x33 1, L.Abstain)]),
               (dRep 0xbb, Map.fromList [(proposal 0x22 0, L.VoteNo)])
             ],
-      testCase "the voter of a vote can have the name key" $ do
-        request <-
-          parse $
-            A.object
-              [ "selections" A..= [T.replicate 64 "1" <> "#0"],
-                "votes" A..= [A.object ["proposal" A..= (T.replicate 64 "2" <> "#0"), "key" A..= T.replicate 56 "a", "role" A..= A.String "drep", "vote" A..= True]]
-              ]
-        tx <- buildTx request
-        votesOf tx @?= Map.singleton (dRep 0xaa) (Map.singleton (proposal 0x22 0) L.VoteYes),
+      testCase "the voter of a vote can have the name key, and the last vote counts" $
+        forM_ [([True], L.VoteYes), ([True, False], L.VoteNo)] $ \(answers, counted) -> do
+          request <-
+            parse $
+              A.object
+                [ "selections" A..= [T.replicate 64 "1" <> "#0"],
+                  "votes" A..= [A.object ["proposal" A..= (T.replicate 64 "2" <> "#0"), "key" A..= T.replicate 56 "a", "role" A..= A.String "drep", "vote" A..= answer] | answer <- answers]
+                ]
+          tx <- buildTx request
+          votesOf tx @?= Map.singleton (dRep 0xaa) (Map.singleton (proposal 0x22 0) counted),
       testCase "all selected UTxOs can be spent" $ do
         tx <- readRequest "payFromTwoSelections" >>= buildTx
         inputsOf tx @?= Set.fromList [utxo 0x11 0, utxo 0x11 1],
@@ -80,6 +81,16 @@ tests =
         spendingIt <- buildTx $ request <> txConsumeTxIn (utxo 0x44 0)
         assertBool "The script UTxO is not spent" $ utxo 0x44 0 `Set.member` inputsOf spendingIt
         referenceInputsOf spendingIt @?= Set.empty,
+      testCase "a request that a transaction cannot hold is refused with the reason" $ do
+        let mint script value = A.object ["selections" A..= [wallet], "mints" A..= [A.object ["script" A..= script, "amount" A..= A.object ["Token" A..= value]]]]
+            sig = A.object ["type" A..= A.String "sig", "keyHash" A..= T.replicate 56 "a"]
+            guardScript = A.object ["type" A..= A.String "guard", "credential" A..= A.object ["keyHash" A..= T.replicate 56 "a"]]
+            selection index = A.object ["selections" A..= [T.replicate 64 "1" <> "#" <> index]]
+        _ <- parse $ selection "65535" :: IO TxBuilder
+        refused "Invalid InputSelection" $ selection "65536"
+        refused "not supported" $ mint guardScript $ A.Number 1
+        forM_ [A.Bool True, A.Null, A.Number 1.5] $ \value ->
+          refused "BadMetadata" $ mint sig $ A.object ["amount" A..= A.Number 1, "metadata" A..= A.object ["721" A..= A.object ["field" A..= value]]],
       testCase "a proposal becomes the action it names, in any spelling" $
         forM_ proposalActions $ \(key, value, action) ->
           forM_ [key, T.toLower key] $ \spelling -> do
@@ -164,8 +175,10 @@ tests =
             fields = A.object [Key.fromText name A..= value | (name, _, value) <- values]
             fieldsOfLedger = A.object [Key.fromText name A..= value | (_, name, value) <- values]
             with key value = \case A.Object object -> A.Object $ KeyMap.insert key value object; other -> other
-        tx <- parse (proposalOf ["parameterUpdate" A..= fields]) >>= buildTx
+        request <- parse $ proposalOf ["parameterUpdate" A..= fields]
+        tx <- buildTx request
         [A.toJSON update | L.ParameterChange _ update _ <- actionsOf tx] @?= [fieldsOfLedger]
+        parse (A.toJSON request) >>= sameTx request
         given <- parse $ with "ProtocolVersion" version fields
         A.toJSON (given :: LedgerProtocolParameters ConwayEra) @?= with "protocolVersion" version fieldsOfLedger
         case A.fromJSON $ with "txFeePerBite" (A.Number 1) fields :: A.Result (LedgerProtocolParameters ConwayEra) of
@@ -189,6 +202,7 @@ tests =
         readRequest "mintByPlutusReference" >>= sameTx mint
         withCollateral <- buildTx $ mint <> txCollateral (utxo 0x11 0)
         collateralOf withCollateral @?= Set.singleton (utxo 0x11 0)
+        let withDatum = txWalletAddress address <> txPayToScriptWithDataInTx address (lovelaceToValue $ L.Coin 5000000) unit
         payment <-
           parse $
             A.object
@@ -201,7 +215,8 @@ tests =
                            ]
                        ]
               ]
-        sameTx (txWalletAddress address <> txPayToScriptWithDataInTx address (lovelaceToValue $ L.Coin 5000000) unit) (txWalletAddress address <> payment),
+        sameTx withDatum $ txWalletAddress address <> payment
+        datumsOf <$> buildTx withDatum >>= (@?= [toAlonzoData unit]),
       testCase "a long text in the metadata is split into parts of 64 bytes" $
         forM_ [T.replicate 17 "🙂", T.replicate 9 "words 🙂🙂🙂🙂 ", " " <> T.replicate 30 "語🙂", T.replicate 99 "ab"] $ \text -> do
           let parts = case Map.elems $ splitMetadataStrings $ Map.singleton 1 $ A.String text of
@@ -235,10 +250,24 @@ buildTx request = do
   let body = getTxBody tx
       ledgerParameters = unLedgerProtocolParameters parameters
       L.Coin fee = ledgerBody tx ^. Ledger.feeTxBodyL
-      L.Coin minimumFee = calculateMinTxFee shelleyBasedEra ledgerParameters utxos body 0
+      L.Coin minimumFee = calculateMinTxFee shelleyBasedEra ledgerParameters utxos body $ fromIntegral $ length $ scriptKeys utxos tx
   txOutValueToValue (evaluateTransactionBalance shelleyBasedEra ledgerParameters Set.empty stakeDeposits utxos body) @?= mempty
   assertBool ("The fee is " ++ show fee ++ ", the minimum is " ++ show minimumFee) $ minimumFee <= fee && fee < minimumFee + 20000
   pure tx
+
+-- | The keys that only the simple scripts of a transaction name. The ledger does not know that they sign.
+scriptKeys :: UTxO ConwayEra -> Tx ConwayEra -> Set (Hash PaymentKey)
+scriptKeys (UTxO utxos) tx = foldMap keysOf (attached ++ referenced) `Set.difference` Set.fromList (mapMaybe ownerOf $ Set.toList $ inputsOf tx)
+  where
+    attached = case getTxBody tx of ShelleyTxBody _ _ scripts _ _ _ -> [script | ScriptInEra _ (SimpleScript script) <- map (fromShelleyBasedScript shelleyBasedEra) scripts]
+    referenced = [script | Just (TxOut _ _ _ (ReferenceScript _ (ScriptInAnyLang _ (SimpleScript script)))) <- map (`Map.lookup` utxos) $ Set.toList $ referenceInputsOf tx]
+    ownerOf txin = Map.lookup txin utxos >>= \(TxOut address _ _ _) -> addressInEraToPaymentKeyHash address
+    keysOf = \case
+      RequireSignature key -> Set.singleton key
+      RequireAllOf scripts -> foldMap keysOf scripts
+      RequireAnyOf scripts -> foldMap keysOf scripts
+      RequireMOf _ scripts -> foldMap keysOf scripts
+      _ -> mempty
 
 sameTx :: TxBuilder -> TxBuilder -> Assertion
 sameTx actual expected = do
@@ -340,6 +369,10 @@ actionsOf tx = Ledger.pProcGovAction <$> toList (ledgerBody tx ^. Ledger.proposa
 -- | The execution units of the scripts
 unitsOf :: Tx ConwayEra -> [L.ExUnits]
 unitsOf (ShelleyTx _ tx) = map snd $ Map.elems $ Ledger.unRedeemers $ tx ^. Ledger.witsTxL . Ledger.rdmrsTxWitsL
+
+-- | The datums next to the transaction
+datumsOf :: Tx ConwayEra -> [Ledger.Data (ShelleyLedgerEra ConwayEra)]
+datumsOf (ShelleyTx _ tx) = Map.elems $ Ledger.unTxDats $ tx ^. Ledger.witsTxL . Ledger.datsTxWitsL
 
 votesOf :: Tx ConwayEra -> Map L.Voter (Map L.GovActionId L.Vote)
 votesOf tx = Map.map (Map.map L.vProcVote) $ L.unVotingProcedures $ ledgerBody tx ^. L.votingProceduresTxBodyL
