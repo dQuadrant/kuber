@@ -7,9 +7,10 @@ module Test.TxBuilderTest (tests) where
 import Cardano.Api
 import qualified Cardano.Api.Ledger as L
 import Cardano.Kuber.Api
+import Cardano.Kuber.Util (splitMetadataStrings)
 import qualified Cardano.Ledger.Api as Ledger
 import Control.Lens ((&), (.~), (^.))
-import Control.Monad (foldM)
+import Control.Monad (foldM, forM_)
 import qualified Data.Aeson as A
 import qualified Data.ByteString as BS
 import Data.Foldable (toList)
@@ -19,6 +20,7 @@ import Data.Maybe (fromJust)
 import Data.Set (Set)
 import qualified Data.Set as Set
 import qualified Data.Text as T
+import Data.Text.Encoding (encodeUtf8)
 import Data.Word (Word16, Word8)
 import Test.OfflineChain
 import Test.Tasty
@@ -93,7 +95,14 @@ tests =
           @?= map Just [TxMetaNumber 1, TxMetaText "Name in the metadata of the transaction", TxMetaText "ipfs://first", TxMetaText "Second token", TxMetaText "Third token"]
         -- The Haskell client sends the request as JSON.
         sameTx <- parse (A.toJSON request) >>= buildTx
-        sameTx @?= tx
+        sameTx @?= tx,
+      testCase "a long text in the metadata is split into parts of 64 bytes" $
+        forM_ [T.replicate 17 "🙂", T.replicate 9 "words 🙂🙂🙂🙂 ", " " <> T.replicate 30 "語🙂", T.replicate 99 "ab"] $ \text -> do
+          let parts = case Map.elems $ splitMetadataStrings $ Map.singleton 1 $ A.String text of
+                [A.Array values] -> [part | A.String part <- toList values]
+                _ -> []
+          T.concat parts @?= text
+          assertBool (show parts) $ all ((<= 64) . BS.length . encodeUtf8) parts
     ]
 
 -- | Build a transaction. The functions of the ledger check that it is balanced, and that its fee is enough but not much too high.

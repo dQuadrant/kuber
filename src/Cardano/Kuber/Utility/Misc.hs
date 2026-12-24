@@ -246,7 +246,7 @@ splitMetadataStrings = Map.map morphValue
     splitOnLastSpace txt =
       let end = T.takeWhileEnd (not . C.isSpace) txt
           stripCount = T.length end
-       in if stripCount <= 20
+       in if stripCount <= 20 && stripCount < T.length txt
             then (T.dropEnd stripCount txt, Just end)
             else (txt, Nothing)
 
