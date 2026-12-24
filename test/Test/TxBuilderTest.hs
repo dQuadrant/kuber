@@ -96,6 +96,12 @@ tests =
           forM_ [key, T.toLower key] $ \spelling -> do
             tx <- parse (proposalOf [Key.fromText spelling A..= value]) >>= buildTx
             actionsOf tx @?= [action],
+      testCase "a proposal keeps the previous action it names" $
+        forM_ [(key, value) | (key, value, _) <- proposalActions, key `notElem` ["info", "withdraw"]] $ \(key, value) -> do
+          request <- parse $ proposalOf [Key.fromText key A..= value, "prevGovAction" A..= (T.replicate 64 "2" <> "#0")]
+          tx <- buildTx request
+          map previousOf (actionsOf tx) @?= [Just $ proposal 0x22 0]
+          parse (A.toJSON request) >>= sameTx request,
       testCase "a wrong proposal is refused with the reason" $
         forM_
           [ ("only one action", ["info" A..= True, "hardFork" A..= valueOf "hardFork"]),
@@ -367,6 +373,19 @@ actionsOf :: Tx ConwayEra -> [L.GovAction (ShelleyLedgerEra ConwayEra)]
 actionsOf tx = Ledger.pProcGovAction <$> toList (ledgerBody tx ^. Ledger.proposalProceduresTxBodyL)
 
 -- | The execution units of the scripts
+-- | The action that must be the last one before this action
+previousOf :: L.GovAction (ShelleyLedgerEra ConwayEra) -> Maybe L.GovActionId
+previousOf = \case
+  L.ParameterChange previous _ _ -> idOf previous
+  L.HardForkInitiation previous _ -> idOf previous
+  L.NoConfidence previous -> idOf previous
+  L.UpdateCommittee previous _ _ _ -> idOf previous
+  L.NewConstitution previous _ -> idOf previous
+  _ -> Nothing
+  where
+    idOf :: L.StrictMaybe (Ledger.GovPurposeId purpose) -> Maybe L.GovActionId
+    idOf = fmap Ledger.unGovPurposeId . L.strictMaybeToMaybe
+
 unitsOf :: Tx ConwayEra -> [L.ExUnits]
 unitsOf (ShelleyTx _ tx) = map snd $ Map.elems $ Ledger.unRedeemers $ tx ^. Ledger.witsTxL . Ledger.rdmrsTxWitsL
 

@@ -891,10 +891,8 @@ instance FromJSON  (ProposalProcedureModal ConwayEra) where
 
         parseNewConstitution prevAction (ConstitutionModal constitution) = pure $ NewConstitution prevAction constitution
 
-        parseNoConfidence prevAction (A.Object o) = do
-           pure $ NoConfidence prevAction
         parseNoConfidence _ (A.Bool False) = fail "Expected \"noConfidence\" value to be true"
-        parseNoConfidence _ _ = pure $ NoConfidence SNothing
+        parseNoConfidence prevAction _ = pure $ NoConfidence prevAction
 
         parseHardforkInitiation  prevAction(A.Object protObj) = do
           pVersion <- protObj .: "protocolVersion"
@@ -902,7 +900,7 @@ instance FromJSON  (ProposalProcedureModal ConwayEra) where
 
         parseHardforkInitiation prevAction v = do
           pVersion<-parseJSON v
-          pure $ HardForkInitiation SNothing pVersion
+          pure $ HardForkInitiation prevAction pVersion
 
         parseNoConfidenceProposasl prevAction _ = pure $ Ledger.NoConfidence prevAction
 
