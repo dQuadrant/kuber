@@ -66,7 +66,10 @@ kBuildTx' builder = executeTxBuilder builder <&> snd
 
 kBuildRawTx' builder pparams = executeRawTxBuilder builder pparams <&> snd
 
-kTimeToSlot' time = timestampToSlot <$> kQuerySystemStart <*> kQueryEraHistory <*> pure time
+kTimeToSlot' time = do
+  systemStart <- kQuerySystemStart
+  eraHistory <- kQueryEraHistory
+  eitherToKontract $ timestampToSlotEither systemStart eraHistory time
 
 kSlotToTime' slot = slotToTimestamp <$> kQuerySystemStart <*> kQueryEraHistory <*> pure slot
 

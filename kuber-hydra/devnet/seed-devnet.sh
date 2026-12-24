@@ -252,10 +252,10 @@ function queryPParams() {
   echo >&2 "Querying Protocol parameters..."
   if [[ -x ${CCLI_CMD} ]]; then
      ccli query protocol-parameters --socket-path ${DEVNET_DIR}/runtime/node.socket  --out-file /dev/stdout \
-      | jq ".txFeeFixed = 0 | .txFeePerByte = 0 | .executionUnitPrices.priceMemory = 0 | .executionUnitPrices.priceSteps = 0" > ${SCRIPT_DIR}/runtime/protocol-parameters.json
+      | jq ".txFeeFixed = 0 | .txFeePerByte = 0 | .minFeeRefScriptCostPerByte = 0 | .executionUnitPrices.priceMemory = 0 | .executionUnitPrices.priceSteps = 0" > ${SCRIPT_DIR}/runtime/protocol-parameters.json
    else
      ${DOCKER_COMPOSE_CMD} exec -T cardano-node cardano-cli query protocol-parameters --testnet-magic ${NETWORK_ID} --socket-path ${DEVNET_DIR}/runtime/node.socket --out-file /dev/stdout \
-      | jq ".txFeeFixed = 0 | .txFeePerByte = 0 | .executionUnitPrices.priceMemory = 0 | .executionUnitPrices.priceSteps = 0" > ${SCRIPT_DIR}/runtime/protocol-parameters.json
+      | jq ".txFeeFixed = 0 | .txFeePerByte = 0 | .minFeeRefScriptCostPerByte = 0 | .executionUnitPrices.priceMemory = 0 | .executionUnitPrices.priceSteps = 0" > ${SCRIPT_DIR}/runtime/protocol-parameters.json
   fi
   echo >&2 "✓ Protocol parameters saved in runtime/protocol-parameters.json"
 }

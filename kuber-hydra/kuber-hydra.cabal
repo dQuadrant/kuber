@@ -65,6 +65,7 @@ executable kuber-hydra
     other-modules:  Websocket.Forwarder
                     Websocket.Commands
                     Websocket.Utils
+                    Websocket.HeadChain
                     Websocket.SocketConnection
                     Websocket.TxBuilder
                     Websocket.Aeson

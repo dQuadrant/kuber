@@ -5,6 +5,7 @@ module Cardano.Kuber.Api(
     -- |Transaction Builder Object
          TxBuilder
     ,   TxBuilder_(..)
+    ,   txBuilderSummary
     ,   IsTxBuilderEra (..)
     ,   TxInputSelection(..)
     ,   TxInput(..)
@@ -189,6 +190,9 @@ module Cardano.Kuber.Api(
     , HasCardanoQueryApi(..)
     , HasSubmitApi(..)
     , HasKuberAPI(..)
+
+    -- | Build a transaction with the given protocol parameters. The backend only has to answer chain queries.
+    , executeRawTxBuilder
 
     -- * Chain info Structures
     ,   ChainConnectInfo(..)

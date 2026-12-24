@@ -1,0 +1,11 @@
+{
+  "selections": [
+    "addr_test1qpw57k84mzwmpqyx6n9smye79mxt8rqpfpvx7p6chz95sm7a3aw5tgv4fc9weuwme2u29aerv5hk0m2lkpkgasn7gtxqwen0r7"
+  ],
+  "certificates": [
+    {
+      "type": "deregisterstake",
+      "key": "dd8f5d45a1954e0aecf1dbcab8a2f723652f67ed5fb06c8ec27e42cc"
+    }
+  ]
+}

@@ -15,6 +15,7 @@ import Cardano.Kuber.Core.Kontract (Kontract (KError))
 import Cardano.Kuber.Error
 import qualified Cardano.Ledger.Shelley.API as Ledger
 import Cardano.Slotting.Time (fromRelativeTime, toRelativeTime)
+import Control.Exception (throw)
 import qualified Data.Aeson as A
 import qualified Data.Aeson.KeyMap as A
 import Data.ByteString.Builder (charUtf8)
@@ -246,20 +247,27 @@ splitMetadataStrings = Map.map morphValue
     splitOnLastSpace txt =
       let end = T.takeWhileEnd (not . C.isSpace) txt
           stripCount = T.length end
-       in if stripCount <= 20
+       in if stripCount <= 20 && stripCount < T.length txt
             then (T.dropEnd stripCount txt, Just end)
             else (txt, Nothing)
 
 toCharUtf8 :: Char -> BSL.Builder
 toCharUtf8 = charUtf8
 
+-- | Throws the error of 'timestampToSlotEither'.
 timestampToSlot :: SystemStart -> EraHistory -> POSIXTime -> SlotNo
-timestampToSlot sstart (EraHistory interpreter) utcTime = case Qry.interpretQuery (unsafeExtendSafeZone interpreter) (Qry.wallclockToSlot relativeTime) of
-  -- left should never occur because we have used unsafeExtendSafeZone.
-  Left phe -> error $ "Unexpected : " ++ show phe
-  Right (slot, _, _) -> slot
+timestampToSlot sstart eraHistory = either throw id . timestampToSlotEither sstart eraHistory
+
+-- | A time before the chain start has no slot.
+timestampToSlotEither :: SystemStart -> EraHistory -> POSIXTime -> Either FrameworkError SlotNo
+timestampToSlotEither sstart (EraHistory interpreter) timestamp
+  | time < getSystemStart sstart = Left $ FrameworkError ParserError $ "The time " ++ show time ++ " is before the chain start " ++ show (getSystemStart sstart)
+  | otherwise = case Qry.interpretQuery (unsafeExtendSafeZone interpreter) (Qry.wallclockToSlot $ toRelativeTime sstart time) of
+      -- left should never occur because we have used unsafeExtendSafeZone.
+      Left phe -> Left $ FrameworkError LibraryError $ "Unexpected : " ++ show phe
+      Right (slot, _, _) -> Right slot
   where
-    relativeTime = toRelativeTime sstart (posixSecondsToUTCTime utcTime)
+    time = posixSecondsToUTCTime timestamp
 
 slotToTimestamp :: SystemStart -> EraHistory -> SlotNo -> POSIXTime
 slotToTimestamp sstart (EraHistory interpreter) slotNo = case Qry.interpretQuery

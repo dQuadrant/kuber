@@ -1,0 +1,21 @@
+{
+  "MinFeeA": 44,
+  "MinFeeB": 155381,
+  "MinFeeRefScriptCostPerByte": 15,
+  "MaxTxSize": 16384,
+  "MaxValSize": 5000,
+  "KeyDeposit": 2000000,
+  "DRepDeposit": 500000000,
+  "GovActionDeposit": 100000000000,
+  "CoinsPerUTxOByte": 4310,
+  "Prices": {
+    "priceMemory": 0.0577,
+    "priceSteps": 7.21e-05
+  },
+  "MaxTxExUnits": {
+    "memory": 14000000,
+    "steps": 10000000000
+  },
+  "CollateralPercentage": 150,
+  "MaxCollateralInputs": 3
+}

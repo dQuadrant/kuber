@@ -155,7 +155,7 @@ queryBalanceHandler addrStr =
 
 txBuilderHandler :: (HasKuberAPI a, IsTxBuilderEra era) => Maybe Bool -> TxBuilder_ era -> Kontract a w FrameworkError TxModal
 txBuilderHandler submitM txBuilder = do
-  liftIO $ putStrLn $ BS8.unpack $ prettyPrintJSON txBuilder
+  liftIO $ putStrLn $ "Build transaction, submit " ++ show (submitM == Just True) ++ ": " ++ txBuilderSummary txBuilder
   tx <- case submitM of
     Just True -> kBuildAndSubmit txBuilder
     _ -> kBuildTx txBuilder

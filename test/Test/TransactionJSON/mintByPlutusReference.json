@@ -1,0 +1,17 @@
+{
+  "selections": [
+    "addr_test1qpw57k84mzwmpqyx6n9smye79mxt8rqpfpvx7p6chz95sm7a3aw5tgv4fc9weuwme2u29aerv5hk0m2lkpkgasn7gtxqwen0r7"
+  ],
+  "mints": [
+    {
+      "script": "4444444444444444444444444444444444444444444444444444444444444444#0",
+      "redeemer": {
+        "constructor": 0,
+        "fields": []
+      },
+      "amount": {
+        "Token": 1
+      }
+    }
+  ]
+}

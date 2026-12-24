@@ -1,0 +1,44 @@
+[
+  {
+    "address": "addr_test1qpw57k84mzwmpqyx6n9smye79mxt8rqpfpvx7p6chz95sm7a3aw5tgv4fc9weuwme2u29aerv5hk0m2lkpkgasn7gtxqwen0r7",
+    "txin": "1111111111111111111111111111111111111111111111111111111111111111#0",
+    "value": {
+      "lovelace": 200000000000
+    }
+  },
+  {
+    "address": "addr_test1qpw57k84mzwmpqyx6n9smye79mxt8rqpfpvx7p6chz95sm7a3aw5tgv4fc9weuwme2u29aerv5hk0m2lkpkgasn7gtxqwen0r7",
+    "txin": "1111111111111111111111111111111111111111111111111111111111111111#1",
+    "value": {
+      "lovelace": 3000000
+    }
+  },
+  {
+    "address": "addr_test1vrxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenqy39q57",
+    "txin": "4444444444444444444444444444444444444444444444444444444444444444#0",
+    "value": {
+      "lovelace": 5000000
+    },
+    "script": {
+      "script": {
+        "type": "PlutusScriptV3",
+        "description": "",
+        "cborHex": "46450101002499"
+      }
+    }
+  },
+  {
+    "address": "addr_test1qpw57k84mzwmpqyx6n9smye79mxt8rqpfpvx7p6chz95sm7a3aw5tgv4fc9weuwme2u29aerv5hk0m2lkpkgasn7gtxqwen0r7",
+    "txin": "4444444444444444444444444444444444444444444444444444444444444444#1",
+    "value": {
+      "lovelace": 5000000
+    },
+    "script": {
+      "script": {
+        "type": "SimpleScript",
+        "description": "",
+        "cborHex": "8200581c21329f26417de3f105aafbbc341139036614b0d93ca53e49b6207a89"
+      }
+    }
+  }
+]

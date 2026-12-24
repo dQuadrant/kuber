@@ -155,3 +155,37 @@ test-suite test
     -Wredundant-constraints -Widentities -fobject-code
     -fno-ignore-interface-pragmas -fno-omit-interface-pragmas
     -threaded
+
+-- The tests that need no node: cabal test unit
+test-suite unit
+  default-language: Haskell2010
+  type: exitcode-stdio-1.0
+  main-is: Unit.hs
+  hs-source-dirs: test
+  other-modules:
+    Test.OfflineChain
+    Test.ParserTest
+    Test.TxBuilderTest
+
+  build-depends:
+      base >= 4.14 && <5
+    , kuber
+    , tasty
+    , tasty-hunit
+    , aeson
+    , bytestring
+    , containers
+    , text
+    , text-conversions
+    , time
+    , lens
+    , cardano-api
+    , cardano-ledger-api
+    , cardano-ledger-shelley
+    , cardano-slotting
+    , ouroboros-consensus
+    , plutus-ledger-api
+    , sop-extras
+
+  ghc-options:
+    -Wall
