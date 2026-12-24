@@ -74,6 +74,7 @@ import Data.Map (Map)
 import qualified Data.Map as Map
 import Data.Maybe (fromJust, fromMaybe, mapMaybe)
 import qualified Data.OSet.Strict as OSet
+import Data.Ord (comparing)
 import Data.Set (Set)
 import qualified Data.Set as Set
 import qualified Data.Text as T
@@ -140,7 +141,7 @@ executeRawTxBuilder builder pParam = do
   let (selectionAddrs, sel_txins, sel_utxo) = mergeSelections
       mergeSelections = foldl (mergeSelection network) (Set.empty, Set.empty, Map.empty) (txSelections builder)
       (input_txins, input_utxo) = mergeInputs
-      (txins, utxo) = (sel_txins <> input_txins <> collateralins <> referenceTxins, sel_utxo <> input_utxo <> collateralUtxo <> refUtxos)
+      (txins, utxo) = (sel_txins <> input_txins <> collateralins <> referenceTxins <> txScriptReferences builder, sel_utxo <> input_utxo <> collateralUtxo <> refUtxos)
       (collateralins, collateralUtxo) = mergeColaterals
       addrs = selectionAddrs <> Set.fromList (mapMaybe (getInputAddresses network) (txInputs builder))
   (UTxO uto) <- queryIfNotEmpty addrs (kQueryUtxoByAddress addrs) (UTxO Map.empty)
@@ -332,6 +333,8 @@ txBuilderToTxBody
 
       let -- mergedMetadata = foldl injectMetadataPolicy (foldl  injectMetadataPolicy metadata resolvedMints) _txMint
           (partialMints, parsedMints) = partitionEithers mints_
+          -- Only Plutus mints wait for their execution units.
+          hasPlutusMint = not (null partialMints) || any (isPlutusWitness . snd) parsedMints
           injectMetadataPolicy :: Map Word64 A.Value -> TxMintData (PolicyId, a) -> Map Word64 A.Value
           injectMetadataPolicy _metaMap (TxMintData (policy, _) _ mp) =
             Map.foldlWithKey
@@ -366,6 +369,9 @@ txBuilderToTxBody
               Left tmje -> Left $ FrameworkError BadMetadata (show tmje)
               Right tm -> Right $ TxMetadataInEra shelleyBasedEra tm
       resolvedInputs <- mapM resolveInputs _inputs
+      let builderInputUtxo = foldMap resolvedInputUtxo resolvedInputs
+          -- A UTxO that is spent provides its script as an input.
+          references = referenceInputs <> (txScriptReferences txBuilder `Set.difference` Map.keysSet builderInputUtxo)
       (hasScritProposals, pDeposits, parsedProposals) <- makeTxProposals txCardanoEra (UTxO availableUtxo) proposals
       (partialInputs, parsedInputs) <- mapM parseResolvedInputs resolvedInputs <&> partitionEithers . concat
       parsedOutputs' <- mapM (parseOutputs network) _outputs
@@ -377,7 +383,7 @@ txBuilderToTxBody
       collaterals <-
         if hasScriptInput || hasPlutusMint || hasScritProposals
           then
-            ( case maybeCollaterals of
+            ( case maybeCollaterals references of
                 Nothing -> Left $ FrameworkError BalancingError "No utxo available for collateral"
                 Just tis -> pure tis
             )
@@ -454,13 +460,12 @@ txBuilderToTxBody
                 let mintAssets = valueToPolicyAssets totalMintVal
                     mintWitnesses = Map.fromList $ map (second BuildTxWith) (parsedMints <> postResolved)
                  in TxMintValue txMaryEraOnwards (Map.intersectionWith (,) mintAssets mintWitnesses)
-          builderInputUtxo = foldMap resolvedInputUtxo resolvedInputs
           fixedInputSum = utxoMapSum builderInputUtxo <> totalMintVal <> negateValue (cDeposits <> pDeposits)
 
           startingFee = case explicitFee of
             Nothing -> Coin 0 -- Start fee must be 0 for a already balanced transaction in hydra, otherwise, we will receive insufficient-Input error
             Just n -> Coin n
-          availableInputs = sortUtxos $ UTxO $ Map.filterWithKey (\tin _ -> Map.notMember tin builderInputUtxo) spendableUtxos
+          availableInputs = sortUtxos $ UTxO $ Map.filterWithKey (\tin _ -> Map.notMember tin builderInputUtxo && Set.notMember tin references) spendableUtxos
           calculator exunitResult onMissing =
             computeBody
               bBabbageOnward
@@ -618,15 +623,6 @@ txBuilderToTxBody
           )
           _inputs
 
-      hasPlutusMint =
-        any
-          ( \case
-              TxMintData tmss x0 map -> case tmss of
-                TxMintingPlutusScript tps m_eu sd -> True
-                TxMintingReferenceScript ti m_eu m_sd -> False -- TODO: find the reference script type here.
-                TxMintingSimpleScript tss -> False
-          )
-          mintData
       requiresExUnitCalculation =
         any
           ( \case
@@ -757,6 +753,9 @@ txBuilderToTxBody
         foldl
           ( \_set mints -> case mints of
               SimpleScriptWitness slie (SScript ss) -> getScriptSignatures ss <> _set
+              SimpleScriptWitness slie (SReferenceScript txin) -> case Map.lookup txin availableUtxo of
+                Just (TxOut _ _ _ (ReferenceScript _ (ScriptInAnyLang _ (SimpleScript ss)))) -> getScriptSignatures ss <> _set
+                _ -> _set
               _ -> _set
           )
         where
@@ -769,12 +768,13 @@ txBuilderToTxBody
             RequireMOf n sss -> foldMap getScriptSignatures sss
             RequireGuard _ -> mempty -- Dijkstra only
 
-      maybeCollaterals :: Maybe [(TxIn, Hash PaymentKey)]
-      maybeCollaterals = case txContextCollaterals of
+      maybeCollaterals :: Set TxIn -> Maybe [(TxIn, Hash PaymentKey)]
+      maybeCollaterals references = case txContextCollaterals of
         [] -> case mapMaybe canBeCollateral $ Map.toList spendableUtxos of
           [] -> Nothing
           v ->
-            let sorted = sortBy collateralSortingFunc v
+            -- A UTxO that is only referenced should stay in the wallet, so it comes last.
+            let sorted = sortBy (comparing (\(txin, _, _) -> Set.member txin references) <> collateralSortingFunc) v
                 selected = collectCollateral 0 sorted []
              in Just selected
         v -> Just v
@@ -833,8 +833,8 @@ txBuilderToTxBody
       isJust (Just x) = True
       isJust _ = False
 
-      references :: Set TxIn
-      references =
+      referenceInputs :: Set TxIn
+      referenceInputs =
         foldl
           ( \accum v -> case v of
               TxInputReferenceTxin tin -> Set.insert tin accum
@@ -842,8 +842,6 @@ txBuilderToTxBody
           )
           mempty
           _inputRefs
-          <> referenceInputsFromScriptReference
-          <> referenceInputsFromMint
 
       monadFailChangeAddr = case mChangeAddr of
         Nothing ->
@@ -959,25 +957,6 @@ txBuilderToTxBody
                 )
                 []
                 extraSignatures
-
-      referenceInputsFromScriptReference =
-        foldl
-          ( \coll input -> case input of
-              TxInputResolved (TxInputReferenceScriptUtxo txin _ _ _ _) -> Set.insert txin coll
-              TxInputUnResolved (TxInputReferenceScriptTxin txin _ _ _ _) -> Set.insert txin coll
-              _ -> coll
-          )
-          Set.empty
-          _inputs
-      referenceInputsFromMint =
-        foldl
-          ( \s (TxMintData tmss _ _) -> case tmss of
-              TxMintingPlutusScript tps m_eu sd -> s
-              TxMintingReferenceScript ti m_eu m_sd -> Set.insert ti s
-              TxMintingSimpleScript tss -> s
-          )
-          Set.empty
-          mintData
 
       parseOutputs networkId output = case output of
         TxOutput toc b b' _ -> case toc of
@@ -1118,6 +1097,11 @@ txBuilderToTxBody
           maybeToCoin sm = case sm of
             SNothing -> 0
             SJust (Coin co) -> co
+
+isPlutusWitness :: ScriptWitness witctx era -> Bool
+isPlutusWitness witness = case witness of
+  PlutusScriptWitness {} -> True
+  SimpleScriptWitness {} -> False
 
 toLedgerEpochInfo :: EraHistory -> EpochInfo (Either Text.Text)
 toLedgerEpochInfo (EraHistory interpreter) =

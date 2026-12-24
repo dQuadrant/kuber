@@ -1,0 +1,19 @@
+{
+  "selections": [
+    "addr_test1qpw57k84mzwmpqyx6n9smye79mxt8rqpfpvx7p6chz95sm7a3aw5tgv4fc9weuwme2u29aerv5hk0m2lkpkgasn7gtxqwen0r7"
+  ],
+  "proposals": [
+    {
+      "refundAccount": "stake_test1urwc7h295x25uzhv78du4w9z7u3k2tm8a40mqmywcfly9nq4ahkk4",
+      "anchor": {
+        "url": "https://example.com",
+        "dataHash": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "withdraw": {
+        "stake_test1urwc7h295x25uzhv78du4w9z7u3k2tm8a40mqmywcfly9nq4ahkk4": 1000000
+      },
+      "guardrailscript": "186e32faa80a26810392fda6d559c7ed4721a65ce1c9d4ef3e1c87b4",
+      "script": "4444444444444444444444444444444444444444444444444444444444444444#0"
+    }
+  ]
+}

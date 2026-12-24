@@ -12,8 +12,9 @@ import qualified Data.ByteString as BS
 import Data.Map (Map)
 import qualified Data.Map as Map
 import Data.Maybe (fromJust)
+import Data.Set (Set)
 import qualified Data.Set as Set
-import Data.Word (Word8)
+import Data.Word (Word16, Word8)
 import Test.OfflineChain
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -28,7 +29,30 @@ tests =
           @?= Map.fromList
             [ (dRep 0xaa, Map.fromList [(proposal 0x22 0, L.VoteYes), (proposal 0x33 1, L.Abstain)]),
               (dRep 0xbb, Map.fromList [(proposal 0x22 0, L.VoteNo)])
-            ]
+            ],
+      testCase "a mint uses the Plutus script of a UTxO outside the wallet" $ do
+        request <- readRequest "mintByPlutusReference"
+        tx <- buildTx request
+        referenceInputsOf tx @?= Set.singleton (utxo 0x44 0)
+        collateralOf tx @?= Set.singleton (utxo 0x11 1)
+        withReference <- buildTx $ request <> txReferenceTxIn (utxo 0x11 1)
+        collateralOf withReference @?= Set.singleton (utxo 0x44 1),
+      testCase "a mint uses a simple script of the wallet, does not spend it, and is signed" $ do
+        request <- readRequest "mintBySimpleReference"
+        tx <- buildTx $ request <> txWalletSignKey policyKey
+        -- The first UTxO can pay, but the change needs a second one.
+        inputsOf tx @?= Set.fromList [utxo 0x11 0, utxo 0x11 1]
+        referenceInputsOf tx @?= Set.singleton (utxo 0x44 1)
+        collateralOf tx @?= Set.empty
+        getTxWitnesses tx @?= [makeShelleyKeyWitness shelleyBasedEra (getTxBody tx) (WitnessPaymentKey policyKey)],
+      testCase "a proposal uses the script of a UTxO outside the wallet" $ do
+        request <- readRequest "proposalByReference"
+        tx <- buildTx request
+        referenceInputsOf tx @?= Set.singleton (utxo 0x44 0)
+        collateralOf tx @?= Set.singleton (utxo 0x11 1)
+        spendingIt <- buildTx $ request <> txConsumeTxIn (utxo 0x44 0)
+        assertBool "The script UTxO is not spent" $ utxo 0x44 0 `Set.member` inputsOf spendingIt
+        referenceInputsOf spendingIt @?= Set.empty
     ]
 
 -- | Build a transaction. The functions of the ledger check that it is balanced, and that its fee is enough but not much too high.
@@ -51,8 +75,17 @@ readRequest = readTransactionJson
 votesOf :: Tx ConwayEra -> Map L.Voter (Map L.GovActionId L.Vote)
 votesOf tx = Map.map (Map.map L.vProcVote) $ L.unVotingProcedures $ ledgerBody tx ^. L.votingProceduresTxBodyL
 
+inputsOf, referenceInputsOf, collateralOf :: Tx ConwayEra -> Set TxIn
+inputsOf tx = Set.map fromShelleyTxIn $ ledgerBody tx ^. Ledger.inputsTxBodyL
+referenceInputsOf tx = Set.map fromShelleyTxIn $ ledgerBody tx ^. Ledger.referenceInputsTxBodyL
+collateralOf tx = Set.map fromShelleyTxIn $ ledgerBody tx ^. Ledger.collateralInputsTxBodyL
+
 ledgerBody :: Tx ConwayEra -> L.TxBody L.TopTx (ShelleyLedgerEra ConwayEra)
 ledgerBody tx = case getTxBody tx of ShelleyTxBody _ body _ _ _ _ -> body
+
+-- | The key of the simple script in utxos.json
+policyKey :: SigningKey PaymentKey
+policyKey = either (error . show) id $ deserialiseFromRawBytes (AsSigningKey AsPaymentKey) $ BS.replicate 32 0x55
 
 -- | The DRep whose key hash repeats one byte
 dRep :: Word8 -> L.Voter
@@ -61,6 +94,10 @@ dRep byte = L.DRepVoter $ L.KeyHashObj $ L.KeyHash $ fromJust $ L.hashFromBytes 
 -- | The governance action of a transaction whose id repeats one byte
 proposal :: Word8 -> Word -> L.GovActionId
 proposal byte index = L.GovActionId (toShelleyTxId $ repeatedTxId byte) (L.GovActionIx $ fromIntegral index)
+
+-- | An output of a transaction whose id repeats one byte
+utxo :: Word8 -> Word16 -> TxIn
+utxo byte index = TxIn (repeatedTxId byte) (TxIx index)
 
 repeatedTxId :: Word8 -> TxId
 repeatedTxId = either (error . show) id . deserialiseFromRawBytes AsTxId . BS.replicate 32
