@@ -42,11 +42,12 @@ import qualified Data.Aeson as A
 import Data.Word (Word64, Word8)
 import qualified Data.Map as Map
 import qualified Data.Vector as Vector
-import Cardano.Api.Ledger (ConwayTxCert(..), ConwayGovCert (..), StrictMaybe (SNothing, SJust), Credential (KeyHashObj, ScriptHashObj), StandardCrypto, ShelleyTxCert (..), ConwayDelegCert (..), Delegatee (..), hashFromBytes, DRep (..), GovActionId (GovActionId), boundRational, unboundRational, PoolCert (..), AccountAddress)
+import Cardano.Api.Ledger (ConwayTxCert(..), ConwayGovCert (..), StrictMaybe (SNothing, SJust), Credential (KeyHashObj, ScriptHashObj), StandardCrypto, ConwayDelegCert (..), Delegatee (..), hashFromBytes, DRep (..), GovActionId (GovActionId), boundRational, unboundRational, PoolCert (..), AccountAddress)
 import Cardano.Ledger.Hashes as Hashes
 import Cardano.Ledger.Api (Constitution (Constitution), Anchor (Anchor), GovAction (..), ProposalProcedure (ProposalProcedure), PParamsUpdate, emptyPParamsUpdate, ppuMaxBBSizeL, GovPurposeId (GovPurposeId), GovActionIx (GovActionIx), PParams)
 import qualified Cardano.Ledger.Api as Ledger
 import qualified Cardano.Api.Shelley as CAPI
+import qualified Cardano.Api.Experimental.Certificate as Exp
 import qualified Data.ByteString as BS
 import Data.Typeable (Typeable)
 import qualified Data.Set as Set
@@ -93,7 +94,7 @@ newtype WitnessModal era = WitnessModal (KeyWitness era) deriving (Show)
 
 newtype TxModal  = TxModal (InAnyCardanoEra Tx) deriving (Show)
 
-newtype CertificateModal era = CertificateModal (Certificate era)
+newtype CertificateModal era = CertificateModal (Exp.Certificate (ShelleyLedgerEra era))
 
 newtype ProposalModal  era = ProposalModal (Proposal era)
 
@@ -218,7 +219,7 @@ instance Wrapper  (GenesisParamModal era) (GenesisParameters era) where
 instance Wrapper (TxModal ) (InAnyCardanoEra Tx) where
     unWrap (TxModal tx) = tx
 
-instance Wrapper (CertificateModal era)  (Certificate era) where
+instance (ledgerera ~ ShelleyLedgerEra era) => Wrapper (CertificateModal era) (Exp.Certificate ledgerera) where
     unWrap (CertificateModal v) = v
 
 instance Wrapper (ConstitutionModal era) (Constitution era) where
@@ -1023,14 +1024,14 @@ instance (era ~ ConwayEra)  =>  FromJSON (CertificateModal era) where
     case T.toLower certType of
       "registerstake" -> do
           (CredentialModal stakeCred) <- o .: "key"
-          pure $  CertificateModal $  ConwayCertificate ConwayEraOnwardsConway
+          pure $  CertificateModal $  Exp.Certificate
                                   . ConwayTxCertDeleg
                                   $ ConwayRegCert
                                       stakeCred
                                       depositAmount
       "deregisterstake" -> do
           (CredentialModal stakeCred) <- o .: "key"
-          pure $  CertificateModal $  ConwayCertificate ConwayEraOnwardsConway
+          pure $  CertificateModal $  Exp.Certificate
                                   . ConwayTxCertDeleg
                                   $ ConwayUnRegCert
                                       stakeCred
@@ -1050,13 +1051,13 @@ instance (era ~ ConwayEra)  =>  FromJSON (CertificateModal era) where
             Nothing -> maybe (fail "expecting either \"spo\" or \"drep\" or both") (\(DrepModal d) -> pure $ DelegVote d) mDrep
             Just spoCred ->do
                 pure $ maybe (DelegStake spoCred) (\(DrepModal d)  ->  DelegStakeVote spoCred d) mDrep
-          pure $  CertificateModal $  ConwayCertificate ConwayEraOnwardsConway
+          pure $  CertificateModal $  Exp.Certificate
                                   $ ConwayTxCertDeleg $ ConwayDelegCert
                                       stakeCred
                                       delegatee
       "registerdrep" -> do
           (CredentialModal key) <- o .: "key"
-          pure $  CertificateModal $  ConwayCertificate ConwayEraOnwardsConway
+          pure $  CertificateModal $  Exp.Certificate
                         . ConwayTxCertGov
                         $ ConwayRegDRep
                             key
@@ -1064,14 +1065,14 @@ instance (era ~ ConwayEra)  =>  FromJSON (CertificateModal era) where
                             smAnchor
       "deregisterdrep" -> do
           (CredentialModal key) <- o .: "key"
-          pure $  CertificateModal $  ConwayCertificate ConwayEraOnwardsConway
+          pure $  CertificateModal $  Exp.Certificate
                         . ConwayTxCertGov
                         $ ConwayUnRegDRep
                             key
                             depositAmount'
       "updatedrep" -> do
           (CredentialModal key) <- o .: "key"
-          pure $  CertificateModal $  ConwayCertificate ConwayEraOnwardsConway
+          pure $  CertificateModal $  Exp.Certificate
                         . ConwayTxCertGov
                         $ ConwayUpdateDRep
                             key
@@ -1081,29 +1082,23 @@ instance (era ~ ConwayEra)  =>  FromJSON (CertificateModal era) where
   parseJSON  _ = fail "Expected Certificate Object"
 
 
-instance ToJSON (CertificateModal era ) where
-  toJSON (CertificateModal cert) = A.object  $case cert of
-    ShelleyRelatedCertificate stbe stc -> case stc of
-      ShelleyTxCertDelegCert sdc -> []
-      ShelleyTxCertPool pc -> []
-      ShelleyTxCertGenesisDeleg gdc -> []
-      ShelleyTxCertMir mc -> []
-    ConwayCertificate ceo ctc -> case ctc of
-      ConwayTxCertDeleg cdc -> case cdc of
-        ConwayRegCert cre mDeposit -> [ keyJson cre ,"type" .= A.String "registerstake"] ++ withDeposit mDeposit
-        ConwayUnRegCert cre mDeposit -> ["type" .= A.String "deregisterstake",keyJson cre] ++ withDeposit mDeposit
-        ConwayDelegCert cre del -> ["type" .= A.String "delegate",keyJson cre] ++ delegateeToJson del
-        ConwayRegDelegCert cre del co ->    ["type" .= A.String "register+delegate" ,keyJson cre, "deposit" .= co]
-                                        ++  delegateeToJson del
-      ConwayTxCertPool pc -> case pc of
-        RegPool pp -> ["type" .=  A.String "registerpool","params" .= pp]
-        RetirePool kh en -> ["type" .=  A.String "retirepool","epoch" .= en]
-      ConwayTxCertGov cgc -> case cgc of
-        ConwayRegDRep cre co sm -> ["type" .= A.String  "registerdrep",keyJson cre,"deposit" .= co ] ++ anchorToKeyValue sm
-        ConwayUnRegDRep cre co -> ["type" .= A.String "deregisterdrep",keyJson cre,"deposit" .= co ]
-        ConwayUpdateDRep cre sm -> ["type" .= A.String "updatedrep",keyJson cre] ++ anchorToKeyValue sm
-        ConwayAuthCommitteeHotKey cre_cold cre_hot -> ["type" .= A.String "authcommittee", keyJson cre_cold, "hotkey" .= CredentialModal cre_hot]
-        ConwayResignCommitteeColdKey cre sm -> ("type" .= A.String"resigncommittee") : anchorToKeyValue sm
+instance (era ~ ConwayEra) => ToJSON (CertificateModal era ) where
+  toJSON (CertificateModal (Exp.Certificate txCert)) = A.object  $case txCert of
+    ConwayTxCertDeleg cdc -> case cdc of
+      ConwayRegCert cre mDeposit -> [ keyJson cre ,"type" .= A.String "registerstake"] ++ withDeposit mDeposit
+      ConwayUnRegCert cre mDeposit -> ["type" .= A.String "deregisterstake",keyJson cre] ++ withDeposit mDeposit
+      ConwayDelegCert cre del -> ["type" .= A.String "delegate",keyJson cre] ++ delegateeToJson del
+      ConwayRegDelegCert cre del co ->    ["type" .= A.String "register+delegate" ,keyJson cre, "deposit" .= co]
+                                      ++  delegateeToJson del
+    ConwayTxCertPool pc -> case pc of
+      RegPool pp -> ["type" .=  A.String "registerpool","params" .= pp]
+      RetirePool kh en -> ["type" .=  A.String "retirepool","epoch" .= en]
+    ConwayTxCertGov cgc -> case cgc of
+      ConwayRegDRep cre co sm -> ["type" .= A.String  "registerdrep",keyJson cre,"deposit" .= co ] ++ anchorToKeyValue sm
+      ConwayUnRegDRep cre co -> ["type" .= A.String "deregisterdrep",keyJson cre,"deposit" .= co ]
+      ConwayUpdateDRep cre sm -> ["type" .= A.String "updatedrep",keyJson cre] ++ anchorToKeyValue sm
+      ConwayAuthCommitteeHotKey cre_cold cre_hot -> ["type" .= A.String "authcommittee", keyJson cre_cold, "hotkey" .= CredentialModal cre_hot]
+      ConwayResignCommitteeColdKey cre sm -> ("type" .= A.String"resigncommittee") : anchorToKeyValue sm
 
     where
       keyJson cre = "key" .= CredentialModal cre

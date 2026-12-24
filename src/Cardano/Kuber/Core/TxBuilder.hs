@@ -16,6 +16,7 @@ module Cardano.Kuber.Core.TxBuilder where
 import Cardano.Api hiding (txCertificates, txFee, txMetadata,txAuxScripts)
 import Cardano.Api.Ledger (StandardCrypto)
 import Cardano.Api.Shelley hiding (txCertificates, txFee, txMetadata,txAuxScripts)
+import Cardano.Api.Experimental.Certificate (Certificate)
 import qualified Cardano.Ledger.Address as Ledger
 import qualified Cardano.Ledger.Api as Ledger
 import qualified Data.Aeson as Aeson
@@ -178,7 +179,7 @@ data TxBuilder_ era = TxBuilder_
     txSignatures :: [TxSignature era],
     txProposals :: [TxProposal era],
     txVotes :: [TxVote era],
-    txCertificates :: [Certificate era],
+    txCertificates :: [Certificate (ShelleyLedgerEra era)],
     txFee :: Maybe Integer,
     txDefaultChangeAddr :: Maybe (AddressInEra era),
     txMetadata' :: Map Word64 Aeson.Value,
@@ -269,7 +270,7 @@ txCollateral' v = TxBuilder_ [] [] [] [] [v] mempty mempty [] [] [] [] [] Nothin
 txSignature :: TxSignature era -> TxBuilder_ era
 txSignature v = TxBuilder_ [] [] [] [] [] mempty mempty [] [v] [] [] [] Nothing Nothing Map.empty []
 
-txReplacePoposalsNCert :: TxBuilder_ era -> [TxProposal era] -> [Certificate era] -> TxBuilder_ era
+txReplacePoposalsNCert :: TxBuilder_ era -> [TxProposal era] -> [Certificate (ShelleyLedgerEra era)] -> TxBuilder_ era
 txReplacePoposalsNCert (TxBuilder_ a b c d e f g h i _ k _ m n o p) ps cs = TxBuilder_ a b c d e f g h i ps k cs m n o p
 
 -- Transaction validity
@@ -330,10 +331,10 @@ txVote_ :: TxVote era -> TxBuilder_ era
 txVote_ v = TxBuilder_ [] [] [] [] [] mempty mempty [] [] [] [v] [] Nothing Nothing Map.empty []
 
 -- certifying
-txCertificate :: Certificate ConwayEra -> TxBuilder
+txCertificate :: Certificate (ShelleyLedgerEra ConwayEra) -> TxBuilder
 txCertificate v = txCertificate_ v 
 
-txCertificate_ :: Certificate era -> TxBuilder_ era
+txCertificate_ :: Certificate (ShelleyLedgerEra era) -> TxBuilder_ era
 txCertificate_ v = TxBuilder_ [] [] [] [] [] mempty mempty [] [] [] [] [v] Nothing Nothing Map.empty []
 
 --- minting

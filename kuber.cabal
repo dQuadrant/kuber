@@ -1,6 +1,6 @@
 cabal-version:      3.0
 name:               kuber
-version:            4.2.0
+version:            4.3.0
 
 -- A short (one-line) description of the package.
 -- synopsis:
@@ -73,7 +73,7 @@ library
     , directory
     , aeson >= 1.5.6.0
     , text-conversions
-    , cardano-api ^>= 11.0
+    , cardano-api ^>= 12.0
     , cardano-data >= 1.0
     , cardano-ledger-binary >= 1.7.1
     , cardano-ledger-core 
@@ -87,8 +87,8 @@ library
     , cardano-slotting
     , plutus-ledger-api
     , plutus-tx
-    , ouroboros-consensus:{ouroboros-consensus, cardano, diffusion, protocol} ^>= 3.0.1
-    , ouroboros-network:{api, ouroboros-network, protocols} ^>= 1.1
+    , ouroboros-consensus:{ouroboros-consensus, cardano, diffusion, protocol} ^>= 6.1
+    , ouroboros-network:{api, ouroboros-network, protocols} ^>= 3.0
     , vector
     , transformers
     , unordered-containers
