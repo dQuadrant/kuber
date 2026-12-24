@@ -149,7 +149,7 @@ executeRawTxBuilder builder pParam = do
   let missingTxins = Set.difference txins (Map.keysSet combinedUtxos)
   (UTxO txInUtxos) <- queryIfNotEmpty missingTxins (kQueryUtxoByTxin missingTxins) (UTxO Map.empty)
   let allUtxos = UTxO $ combinedUtxos <> txInUtxos
-  updatedCerts <- mapM (updateCertDeposit (unLedgerProtocolParameters pParam)) (Cardano.Kuber.Core.TxBuilder.txCertificates builder)
+  updatedCerts <- mapM (updateCertDeposit bConwayOnward (unLedgerProtocolParameters pParam)) (Cardano.Kuber.Core.TxBuilder.txCertificates builder)
   let updatedTxBuilder = txReplacePoposalsNCert builder updatedProposals updatedCerts
   eitherToKontract $ txBuilderToTxBody network pParam systemStart eraHistory allUtxos updatedTxBuilder
   where
@@ -247,17 +247,10 @@ executeRawTxBuilder builder pParam = do
     updateMaybe' SNothing v = SJust v
     updateMaybe' v _ = v
 
-    updateCertDeposit :: (HasChainQueryAPI api, HasCardanoQueryApi api) => Ledger.PParams (ShelleyLedgerEra era) -> Certificate era -> Kontract api w FrameworkError (Certificate era)
-    updateCertDeposit pParam cert = case cert of
-      ShelleyRelatedCertificate stbe stc -> pure cert
-      ConwayCertificate ConwayEraOnwardsConway ctc -> updateCertConwayCertDeposit pParam cert
-
-    updateCertConwayCertDeposit :: (HasChainQueryAPI api, HasCardanoQueryApi api) => Ledger.PParams (ShelleyLedgerEra ConwayEra) -> Certificate ConwayEra -> Kontract api w FrameworkError (Certificate ConwayEra)
-    updateCertConwayCertDeposit pParam cert = case cert of
-      ShelleyRelatedCertificate stbe stc -> pure cert
-      ConwayCertificate ceo ctc -> do
-        val <- updateConwayCert pParam ctc
-        pure $ ConwayCertificate ceo val
+    updateCertDeposit :: (HasChainQueryAPI api, HasCardanoQueryApi api) => Maybe (ConwayEraOnwards era) -> Ledger.PParams (ShelleyLedgerEra era) -> Exp.Certificate (ShelleyLedgerEra era) -> Kontract api w FrameworkError (Exp.Certificate (ShelleyLedgerEra era))
+    updateCertDeposit conwayOnward pParam cert@(Exp.Certificate txCert) = case conwayOnward of
+      Just ConwayEraOnwardsConway -> updateConwayCert pParam txCert <&> Exp.Certificate
+      _ -> pure cert
 
     updateConwayCert :: (HasChainQueryAPI api, HasCardanoQueryApi api, Ledger.ConwayEraPParams ledgerera) => Ledger.PParams ledgerera -> ConwayTxCert ledgerera -> Kontract api w FrameworkError (ConwayTxCert ledgerera)
     updateConwayCert pParam ctc = case ctc of
@@ -398,18 +391,10 @@ txBuilderToTxBody
                 ( \conwayOnward ->
                     case conwayOnward of
                       ConwayEraOnwardsConway ->
-                        let expCerts =
-                              map
-                                ( \cert -> case cert of
-                                    ConwayCertificate _ conwayCert -> (Exp.Certificate conwayCert, Nothing)
-                                )
-                                certs
-                         in pure $
-                              ( mkTxCertificates
-                                  (conwayEraOnwardsToShelleyBasedEra conwayOnward)
-                                  expCerts,
-                                totalCertDeposits certs
-                              )
+                        pure
+                          ( mkTxCertificates txShelleyBasedEra (map (,Nothing) certs),
+                            totalCertDeposits certs
+                          )
                 )
                 txCardanoEra
           )
@@ -685,14 +670,14 @@ txBuilderToTxBody
 
       appendCertSignatures =
         foldl
-          ( \set item -> case getPaymentKey item of
+          ( \set item -> case getPaymentKey bConwayOnward item of
               Nothing -> set
               Just ha -> Set.insert ha set
           )
 
-      getPaymentKey cert = case cert of
-        ShelleyRelatedCertificate stbe stc -> Nothing
-        ConwayCertificate ceo ctc -> case ctc of
+      getPaymentKey :: Maybe (ConwayEraOnwards era) -> Exp.Certificate (ShelleyLedgerEra era) -> Maybe (Hash PaymentKey)
+      getPaymentKey conwayOnward (Exp.Certificate txCert) = case conwayOnward of
+        Just ConwayEraOnwardsConway -> case txCert of
           ConwayTxCertDeleg cdc -> case cdc of
             ConwayRegCert cre sm -> ledgerCredToPaymentKeyHash txShelleyBasedEra cre
             ConwayUnRegCert cre sm -> ledgerCredToPaymentKeyHash txShelleyBasedEra cre
@@ -707,9 +692,10 @@ txBuilderToTxBody
             ConwayUpdateDRep cre sm -> ledgerCredToPaymentKeyHash txShelleyBasedEra cre
             ConwayAuthCommitteeHotKey cre cre' -> ledgerCredToPaymentKeyHash txShelleyBasedEra cre
             ConwayResignCommitteeColdKey cre _anchor -> ledgerCredToPaymentKeyHash txShelleyBasedEra cre
+        _ -> Nothing
       txEra = toCardanoEra bBabbageOnward
       txCardanoEra = txEra
-      txShelleyBasedEra = babbageEraOnwardsToShelleyBasedEra bBabbageOnward
+      txShelleyBasedEra = convert bBabbageOnward
       txMaryEraOnwards = toMaryEraOnwards' bBabbageOnward
       txAlonzoEraOnwards = toAlonzoEraOnwards' bBabbageOnward
       txAllegraEraOnwards = bAllegraOnward
@@ -784,6 +770,7 @@ txBuilderToTxBody
             RequireAllOf sss -> foldMap getScriptSignatures sss
             RequireAnyOf sss -> foldMap getScriptSignatures sss
             RequireMOf n sss -> foldMap getScriptSignatures sss
+            RequireGuard _ -> mempty -- Dijkstra only
 
       maybeCollaterals :: Maybe [(TxIn, Hash PaymentKey)]
       maybeCollaterals = case txContextCollaterals of
@@ -1118,26 +1105,25 @@ txBuilderToTxBody
       toSlot = timestampToSlot systemStart eraHistory
       ledgerPParam = unLedgerProtocolParameters pParam
 
-      totalCertDeposits :: [Certificate era] -> Value
+      totalCertDeposits :: [Exp.Certificate (ShelleyLedgerEra ConwayEra)] -> Value
       totalCertDeposits certs = lovelaceToValue $ Coin $ sum (map certDeposit certs)
         where
-          certDeposit cert = case cert of
-            ShelleyRelatedCertificate stbe stc -> 0
-            ConwayCertificate ceo ctc -> case ctc of
-              ConwayTxCertDeleg cdc -> case cdc of
-                ConwayRegCert cre sm -> maybeToCoin sm
-                ConwayUnRegCert cre sm -> negate $ maybeToCoin sm
-                ConwayDelegCert cre del -> 0
-                ConwayRegDelegCert cre del (Coin co) -> co
-              ConwayTxCertPool pc -> case pc of
-                RegPool pp -> 0
-                RetirePool kh en -> 0
-              ConwayTxCertGov cgc -> case cgc of
-                ConwayRegDRep cre (Coin co) sm -> co
-                ConwayUnRegDRep cre (Coin co) -> negate co
-                ConwayUpdateDRep cre sm -> 0
-                ConwayAuthCommitteeHotKey cre cre' -> 0
-                ConwayResignCommitteeColdKey cre _anchor -> 0
+          certDeposit :: Exp.Certificate (ShelleyLedgerEra ConwayEra) -> Integer
+          certDeposit (Exp.Certificate txCert) = case txCert of
+            ConwayTxCertDeleg cdc -> case cdc of
+              ConwayRegCert cre sm -> maybeToCoin sm
+              ConwayUnRegCert cre sm -> negate $ maybeToCoin sm
+              ConwayDelegCert cre del -> 0
+              ConwayRegDelegCert cre del (Coin co) -> co
+            ConwayTxCertPool pc -> case pc of
+              RegPool pp -> 0
+              RetirePool kh en -> 0
+            ConwayTxCertGov cgc -> case cgc of
+              ConwayRegDRep cre (Coin co) sm -> co
+              ConwayUnRegDRep cre (Coin co) -> negate co
+              ConwayUpdateDRep cre sm -> 0
+              ConwayAuthCommitteeHotKey cre cre' -> 0
+              ConwayResignCommitteeColdKey cre _anchor -> 0
           maybeToCoin sm = case sm of
             SNothing -> 0
             SJust (Coin co) -> co
@@ -1330,6 +1316,23 @@ ledgerCredToPaymentKeyHash sbera cred = case cred of
   KeyHashObj kh -> Just $ fromLedgerKeyHash sbera kh
   _ -> Nothing
 
+-- | 'createTransactionBody' with the checks of the removed 'createAndValidateTransactionBody',
+-- so a bad transaction is reported when it is built and not when it is submitted.
+createValidatedTransactionBody :: ShelleyBasedEra era -> TxBodyContent BuildTx era -> Either TxBodyError (TxBody era)
+createValidatedTransactionBody sbera content = do
+  validateTxIns (txIns content)
+  first TxBodyOutputError $ validateTxOuts sbera (txOuts content)
+  validateMetadata (Cardano.Api.Shelley.txMetadata content)
+  validateTxInsCollateral (txInsCollateral content) languages
+  validateProtocolParameters (txProtocolParams content) languages
+  createTransactionBody sbera content
+  where
+    languages =
+      Set.fromList
+        [ toAlonzoLanguage (AnyPlutusScriptVersion version)
+          | (_, AnyScriptWitness (PlutusScriptWitness _ version _ _ _ _)) <- collectTxBodyScriptWitnesses sbera content
+        ]
+
 computeBody ::
   (IsTxBuilderEra era) =>
   BabbageEraOnwards era ->
@@ -1376,10 +1379,10 @@ computeBody beraOnward cpParam@(LedgerProtocolParameters lpparam) utxo bodyConte
       else do
         bodyContent (outputs ++ [mkChangeUtxo change])
 
-  case createAndValidateTransactionBody shelleyBasedEra bc of
+  case createValidatedTransactionBody shelleyBasedEra bc of
     Left tbe -> Left $ FrameworkError LibraryError (show tbe)
     Right tb -> do
-      let evaluateTransactionFee1 = calculateMinTxFee (babbageEraOnwardsToShelleyBasedEra beraOnward) lpparam utxo tb signatureCount
+      let evaluateTransactionFee1 = calculateMinTxFee (convert beraOnward) lpparam utxo tb signatureCount
       pure (tb, requiredSignatories, evaluateTransactionFee1)
   where
     unSMaybe (SJust v) d = v

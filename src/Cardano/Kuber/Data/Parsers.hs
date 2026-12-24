@@ -5,11 +5,12 @@
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE ConstraintKinds #-}
+{-# LANGUAGE RankNTypes #-}
 
 module Cardano.Kuber.Data.Parsers where
 
 import           Cardano.Api hiding (parseAssetId, parseTxIn)
-import           Cardano.Binary               (decodeFull)
+import           Cardano.Binary               (Decoder, decodeFull, decodeFullDecoder, decodeListLenOf)
 import           Cardano.Kuber.Utility.Text
 
 -- import           Cardano.Ledger.DescribeEras  (StandardCrypto, Witness (Alonzo))
@@ -19,6 +20,7 @@ import qualified Data.Aeson.KeyMap            as A
 
 import           Data.Aeson.Types             (parse)
 import qualified Data.Aeson.Types             as Aeson
+import           Data.Bits                    (toIntegralSized)
 import           Data.ByteString              (ByteString)
 import           Data.ByteString.Lazy         (fromStrict)
 import qualified Data.ByteString.Lazy         as LBS
@@ -35,6 +37,7 @@ import           Text.Read                    (readMaybe)
 import qualified Data.Aeson.Types as A
 import Cardano.Api.Ledger (StandardCrypto)
 import qualified Cardano.Ledger.Babbage.TxOut as Babbage
+import qualified Cardano.Ledger.Core as Ledger
 
 import qualified Cardano.Ledger.Api.Era as Conway
 import Cardano.Api.Shelley (fromShelleyTxOut, ReferenceScript (..))
@@ -171,6 +174,12 @@ parseAnyScript jsonText = case eitherDecode jsonText of
     A.Success any' -> pure any'
 
 
+-- | Refuse the scripts that only the Dijkstra era knows. Kuber builds Conway transactions.
+conwayScript :: MonadFail m => ScriptInAnyLang -> m ScriptInAnyLang
+conwayScript script = case toScriptInEra ShelleyBasedEraConway script of
+  Nothing -> fail "Guard scripts and Plutus V4 scripts are not supported"
+  Just _  -> pure script
+
 anyScriptParser ::  A.Value  -> A.Parser ScriptInAnyLang
 anyScriptParser v@(A.Object o) =do
   _type :: T.Text <- o  .: "type"
@@ -186,7 +195,7 @@ anyScriptParser v@(A.Object o) =do
       pure $ ScriptInAnyLang (PlutusScriptLanguage PlutusScriptV3) (PlutusScript PlutusScriptV3 sc)
     _ -> do
       v ::SimpleScript <- parseJSON v
-      pure $ ScriptInAnyLang SimpleScriptLanguage $ SimpleScript v
+      conwayScript $ ScriptInAnyLang SimpleScriptLanguage $ SimpleScript v
 anyScriptParser _ = fail "Expected json object type"
 
 parseAddressBinary :: (IsTxBuilderEra era,MonadFail m) => ByteString -> m (AddressInEra era )
@@ -272,7 +281,8 @@ parseTxIn txt = do
   case T.split (== '#') txt of
       [txHash, index] ->
         case (deserialiseFromRawBytesHex (TSE.encodeUtf8 txHash) :: Either RawBytesHexError TxId) of
-          Right txid -> case readMaybe (T.unpack index) of
+          -- Read as Integer first: reading a Word16 wraps around instead of failing.
+          Right txid -> case readMaybe (T.unpack index) >>= toIntegralSized @Integer of
             Just txindex -> pure $ TxIn txid (TxIx txindex)
             Nothing      -> fail $ "Failed to parse txIndex in " ++ T.unpack txt
           Left _ -> fail $ "Failed to parse value as txHash " ++ T.unpack txHash
@@ -296,8 +306,9 @@ parseUtxoCbor' era = case era of --Don't use this if possible
   ShelleyBasedEraConway -> parseUtxoCbor_ ShelleyBasedEraConway
 
 
+parseUtxoCbor_ :: forall era m. (MonadFail m, Ledger.EraTxOut (ShelleyLedgerEra era)) => ShelleyBasedEra era -> LBS.ByteString -> m (UTxO era)
 parseUtxoCbor_ sbe bs = do
-  ((txHash,index ),txout) <- parseCbor bs
+  ((txHash,index ),txout) <- parseCborWith "UTxO" ((,) <$ decodeListLenOf 2 <*> fromCBOR <*> Ledger.fromEraCBOR @(ShelleyLedgerEra era)) bs
   txIn <- case deserialiseFromRawBytes AsTxId txHash of
           Right txid -> pure $ TxIn txid (TxIx index)
           Left _ -> fail $ "Failed to parse value as txHash " ++ toHexString  txHash
@@ -308,7 +319,7 @@ parseTxOut :: MonadFail m => Text -> m (TxOut CtxTx   ConwayEra)
 parseTxOut  val = decodeCbor <&> fromShelleyTxOut ShelleyBasedEraConway
   where
     decodeCbor :: MonadFail m => m (Babbage.TxOut Conway.ConwayEra)
-    decodeCbor = parseHexString  val >>= parseCbor
+    decodeCbor = parseHexString  val >>= parseCborWith "TxOut" (Ledger.fromEraCBOR @Conway.ConwayEra)
 
 parseHexString :: (FromText (Maybe (Base16 a1)), ToText a2, MonadFail f) =>a2 -> f a1
 parseHexString  v = case unHex v  of
@@ -322,6 +333,12 @@ parseHexString'  v msg= case unHex v  of
 
 parseCbor :: (FromCBOR a, MonadFail m) =>LBS.ByteString -> m a
 parseCbor  v = case decodeFull v of
+  Left de   -> fail $  "Not in required cbor format: "++ show de
+  Right any -> pure any
+
+-- | Transaction outputs have no plain CBOR instance, so they are read with the decoder of their era.
+parseCborWith :: MonadFail m => Text -> (forall s. Decoder s a) -> LBS.ByteString -> m a
+parseCborWith label decoder v = case decodeFullDecoder label decoder v of
   Left de   -> fail $  "Not in required cbor format: "++ show de
   Right any -> pure any
 
@@ -429,7 +446,7 @@ txinOrUtxoParser obj@(A.Object o) = do
                     A.String s -> parseValueText s
                     A.Number n -> pure $  lovelaceToValue  (round n)
                     _ -> parseJSON valT
-          refScript <-  o .:?*  ["referenceScript", "script","referencescript"]
+          refScript <-  o .:?*  ["referenceScript", "script","referencescript"] >>= traverse conwayScript
           datumHash <-  o.:? "datumHash"
           inlineDatum <- o .:?* ["inlineDatum", "datum","inlinedatum"]
           dh <- case inlineDatum of

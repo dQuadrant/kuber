@@ -20,10 +20,11 @@ import Cardano.Api.Shelley
     scriptDataToJsonDetailedSchema,
     toShelleyAddr,
   )
+import qualified Cardano.Api.Experimental.Certificate as Exp
 import Cardano.Kuber.Core.TxBuilder
 import Cardano.Kuber.Data.EraUpdate (updateAddressEra)
 import Cardano.Kuber.Data.Models (CertificateModal (CertificateModal), unAddressModal)
-import Cardano.Kuber.Data.Parsers (anyScriptParser, parseAddress, parseAddressBech32, parseAddressBinary, parseAddressRaw, parseAssetName, parseCbor, parseCborHex, parseHexString, parseSignKey, parseTxIn, parseUtxoCbor, parseValueText, scriptDataParser, txinOrUtxoParser)
+import Cardano.Kuber.Data.Parsers (anyScriptParser, conwayScript, parseAddress, parseAddressBech32, parseAddressBinary, parseAddressRaw, parseAssetName, parseCbor, parseCborHex, parseHexString, parseSignKey, parseTxIn, parseUtxoCbor, parseValueText, scriptDataParser, txinOrUtxoParser)
 import Cardano.Kuber.Util
 import Cardano.Kuber.Utility.DataTransformation (fromLedgerAddress)
 import Control.Applicative ((<|>))
@@ -113,7 +114,7 @@ instance
           eraBasedParser bShelleyBasedEra
     where
       commonParser :: [TxProposal era]
-        -> [TxVote era] -> [Certificate era] -> Parser (TxBuilder_ era)
+        -> [TxVote era] -> [Exp.Certificate (ShelleyLedgerEra era)] -> Parser (TxBuilder_ era)
       commonParser proposals votes certs = do
         TxBuilder_
           <$> (v .?< "selection")
@@ -292,16 +293,10 @@ translateProposal sbera proposal =
         TxProposalScript ppm eu sc -> A.object [ "proposal" .= ppm ,"exUnits" .= eu ,"script" .= sc]
         TxProposalScriptReference ppm eu ti -> A.object [ "proposal" .= ppm,"exUnits" .= eu, "script" .= ti ]
 
-transformCerts :: ShelleyBasedEra era -> Certificate era -> A.Value
+transformCerts :: ShelleyBasedEra era -> Exp.Certificate (ShelleyLedgerEra era) -> A.Value
 transformCerts sbera c = case sbera of
-  ShelleyBasedEraShelley -> toJSON certModal
-  ShelleyBasedEraAllegra -> toJSON certModal
-  ShelleyBasedEraMary -> toJSON certModal
-  ShelleyBasedEraAlonzo -> toJSON certModal
-  ShelleyBasedEraBabbage -> toJSON certModal
-  ShelleyBasedEraConway -> toJSON certModal
-  where
-    certModal = CertificateModal c
+  ShelleyBasedEraConway -> toJSON $ CertificateModal c
+  _ -> A.object []
 
 transformVote :: ShelleyBasedEra era -> TxVote era -> A.Value
 transformVote sbera vote = case sbera of
@@ -469,6 +464,7 @@ instance FromJSON TxScript where
       tryPlutus = parseJSON v <&> TxScriptPlutus
       trySimple = do
         v :: SimpleScript <- parseJSON v
+        _ <- conwayScript $ ScriptInAnyLang SimpleScriptLanguage $ SimpleScript v
         pure $ TxScriptSimple $  v
   parseJSON _ = error "Expected Object"
 

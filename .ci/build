@@ -60,6 +60,7 @@ function execute-isolated() {
   -v $CHROOT_DIR:/chroot-env/ \
   -v $WORKDIR:$WORKDIR \
   -e OVERRIDE_CHROOT_DIR=/chroot-env \
+  -e LANG=C.UTF-8 \
 	-e HOME=$HOME \
 	--entrypoint /bin/bash \
 	--workdir $WORKDIR \

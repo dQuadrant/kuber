@@ -1,25 +1,14 @@
 -- See CONTRIBUTING for information about these, including some Nix commands
 -- you need to run if you change them
 index-state:
-  , hackage.haskell.org 2026-03-26T20:21:33Z
-  , cardano-haskell-packages 2026-05-02T16:21:41Z
-
-active-repositories:
-  , :rest
-  , cardano-haskell-packages:override
+  , hackage.haskell.org 2026-12-21T01:17:10Z
+  , cardano-haskell-packages 2026-12-24T01:59:40Z
 
 constraints:
   -- haskell.nix patch does not work for 1.6.8
-  , any.crypton-x509-system < 1.6.8
+  , any.crypton-x509-system < 1.6.8 || >= 1.7
   -- haskell.nix tries to use 0.7.1.5 for some reason
-  , any.proto-lens >= 0.7.1.6
-  -- Match the package set selected by cardano-node 11.0.1 from CHaP.
-  , any.cardano-api == 11.0.0.0
-  , any.cardano-ledger-binary == 1.8.1.0
-  , any.cardano-ledger-core == 1.20.0.0
-  , any.cuddle == 1.1.1.0
-  , any.ouroboros-consensus == 3.0.1.0
-  , any.QuickCheck == 2.15.0.1
+  , any.proto-lens >= 0.7.1.7
 
 -- Custom repository for cardano haskell packages, see CONTRIBUTING for more
 repository cardano-haskell-packages

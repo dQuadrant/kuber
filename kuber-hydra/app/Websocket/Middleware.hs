@@ -4,16 +4,9 @@ module Websocket.Middleware where
 
 import qualified Data.Aeson as A
 import qualified Data.ByteString.Char8 as BS8
-import qualified Data.CaseInsensitive as CI
 import Network.HTTP.Types
 import Network.Wai
 import Servant
-
-hPragma :: HeaderName
-hPragma = CI.mk (BS8.pack "Pragma")
-
-hExpires :: HeaderName
-hExpires = CI.mk (BS8.pack "Expires")
 
 noCacheMiddleware :: Middleware
 noCacheMiddleware app req sendResponse =

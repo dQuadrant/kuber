@@ -20,7 +20,7 @@ name:               kuber-hydra
 -- PVP summary:     +-+------- breaking API changes
 --                  | | +----- non-breaking API additions
 --                  | | | +--- code changes with no API change
-version:            4.2.0
+version:            4.3.0
 
 -- A short (one-line) description of the package.
 -- synopsis:
@@ -78,7 +78,7 @@ executable kuber-hydra
     -- Other library packages from which modules are imported.
     build-depends:    base >=4.17.0.0
                     , websockets
-                    , cardano-api ^>= 11.0
+                    , cardano-api ^>= 12.0
                     , plutus-ledger-api
                     , plutus-tx
                     , aeson
@@ -121,7 +121,6 @@ executable kuber-hydra
                     , cborg
                     , containers
                     , text-conversions
-                    , case-insensitive
                     , unordered-containers
                     , optparse-applicative
                     , kuber-server

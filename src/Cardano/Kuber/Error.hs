@@ -118,7 +118,8 @@ fromScriptExecutionError see  _txbody= case see of
                    ScriptWitnessIndexCertificate wo -> "Certificate Script at index : " ++ show wo
                    ScriptWitnessIndexWithdrawal wo -> "Withdrawal Script at index  : " ++ show wo --TODO Show script Hash too
                    ScriptWitnessIndexProposing wo -> "Proposal Script at index  : " ++ show wo --TODO Show script Hash too
-                   ScriptWitnessIndexVoting wo -> "Voting Script at index  : " ++ show wo) --TODO Show script Hash too
+                   ScriptWitnessIndexVoting wo -> "Voting Script at index  : " ++ show wo --TODO Show script Hash too
+                   ScriptWitnessIndexGuarding wo -> "Guard Script at index  : " ++ show wo)
                 ScriptErrorMissingScript _rp (ResolvablePointers _era pointerMp) -> makeErr  $ "Missing script : " ++ show pointerMp
                 ScriptErrorMissingCostModel _lan -> makeErr "Unexpected costModel Parameter Mismatch"
                 ScriptErrorTranslationError contextErr -> makeErr  $ "ContextTranslation Error" ++ show contextErr
