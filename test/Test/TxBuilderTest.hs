@@ -40,6 +40,15 @@ tests =
             [ (dRep 0xaa, Map.fromList [(proposal 0x22 0, L.VoteYes), (proposal 0x33 1, L.Abstain)]),
               (dRep 0xbb, Map.fromList [(proposal 0x22 0, L.VoteNo)])
             ],
+      testCase "the voter of a vote can have the name key" $ do
+        request <-
+          parse $
+            A.object
+              [ "selections" A..= [T.replicate 64 "1" <> "#0"],
+                "votes" A..= [A.object ["proposal" A..= (T.replicate 64 "2" <> "#0"), "key" A..= T.replicate 56 "a", "role" A..= A.String "drep", "vote" A..= True]]
+              ]
+        tx <- buildTx request
+        votesOf tx @?= Map.singleton (dRep 0xaa) (Map.singleton (proposal 0x22 0) L.VoteYes),
       testCase "all selected UTxOs can be spent" $ do
         tx <- readRequest "payFromTwoSelections" >>= buildTx
         inputsOf tx @?= Set.fromList [utxo 0x11 0, utxo 0x11 1],

@@ -1193,7 +1193,7 @@ instance IsTxBuilderEra era => FromJSON (TxVote era) where
       govAction <- o .: "govAction" <|> o .: "proposal"
       mAnchor <- o.:? "anchor"
       (VoteModal vote) <- o .: "vote"
-      voter <-  o.: "voter" <|> o .:" key"
+      voter <-  o.: "voter" <|> o .: "key"
       let
           mkTxVote f = do
             pure $ TxVote $ TxVoteL (govActionId govAction) (Ledger.VotingProcedure vote (toStrictMaybe mAnchor)) f
