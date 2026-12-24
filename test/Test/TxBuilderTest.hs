@@ -103,7 +103,7 @@ tests =
             proposalOf
               [ "withdraw" A..= valueOf "withdraw",
                 "guardrailScript" A..= A.String "186e32faa80a26810392fda6d559c7ed4721a65ce1c9d4ef3e1c87b4",
-                "script" A..= A.object ["type" A..= A.String "PlutusScriptV3", "description" A..= A.String "", "cborHex" A..= A.String "46450101002499"],
+                "script" A..= plutusScript,
                 "executionUnits" A..= A.object ["memory" A..= A.Number 500000, "steps" A..= A.Number 200000000]
               ]
         expected <- buildTx byReference
@@ -112,6 +112,21 @@ tests =
         unitsOf tx @?= [L.ExUnits 500000 200000000]
         withoutScript <- forM proposalActions $ \(key, value, _) -> parse $ proposalOf [Key.fromText (T.toLower key) A..= value]
         forM_ (byReference : withScript : withoutScript) $ \request -> parse (A.toJSON request) >>= sameTx request,
+      testCase "the server reads a script input of the Haskell client" $ do
+        let input index fields = A.object $ ["utxo" A..= (T.replicate 64 "5" <> index), "redeemer" A..= unit] ++ fields
+            unit = A.object ["constructor" A..= A.Number 0, "fields" A..= ([] :: [Int])]
+        request <-
+          parse $
+            A.object
+              [ "selections" A..= [T.replicate 64 "1" <> "#0"],
+                "inputs"
+                  A..= [ input "#0" ["script" A..= (T.replicate 64 "4" <> "#0"), "executionUnits" A..= A.object ["memory" A..= A.Number 500000, "steps" A..= A.Number 200000000]],
+                         input "#1" ["script" A..= plutusScript, "datum" A..= unit]
+                       ]
+              ]
+        tx <- buildTx request
+        inputsOf tx @?= Set.fromList [utxo 0x55 0, utxo 0x55 1]
+        parse (A.toJSON request) >>= sameTx request,
       testCase "a proposal without a script stays next to one with a script" $ do
         withScript <- readRequest "proposalByReference"
         info <- parse $ proposalOf ["info" A..= True]
@@ -347,6 +362,10 @@ nftField tx path = do
 
 ledgerBody :: Tx ConwayEra -> L.TxBody L.TopTx (ShelleyLedgerEra ConwayEra)
 ledgerBody tx = case getTxBody tx of ShelleyTxBody _ body _ _ _ _ -> body
+
+-- | The Plutus script in utxos.json. It accepts everything.
+plutusScript :: A.Value
+plutusScript = A.object ["type" A..= A.String "PlutusScriptV3", "description" A..= A.String "", "cborHex" A..= A.String "46450101002499"]
 
 -- | The key of the simple script in utxos.json
 policyKey :: SigningKey PaymentKey

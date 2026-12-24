@@ -362,21 +362,13 @@ collectInputs (TxInputResolved val) = collectResolvedInputs val
 collectRefInputs (TxInputReferenceTxin txInputTxin) = [toJSON $ renderTxIn txInputTxin]
 collectRefInputs (TxInputReferenceUtxo utxo) = utxoToAeson utxo
 
-renderTxId :: TxIn -> T.Text
-renderTxId (TxIn txId (TxIx ix)) =
-  serialiseToRawBytesHexText txId
-
-renderTxIx :: TxIn -> Integer
-renderTxIx (TxIn txId (TxIx ix)) = toInteger ix
-
 instance ToJSON (TxInputUnResolved_ era) where
   toJSON (TxInputTxin txin) = A.String $ renderTxIn txin
   toJSON (TxInputReferenceScriptTxin _refScript _mData _redeemer _exUnits _txin) =
     A.object $
       [ "script" .= renderTxIn _refScript,
         "inlineDatum" .= isNothing _mData,
-        "txid" .= renderTxId _txin,
-        "index" .= renderTxIx _txin,
+        "txin" .= renderTxIn _txin,
         "redeemer" .= scriptDataToJsonDetailedSchema _redeemer
       ]
         ++ ( case _exUnits of
@@ -391,12 +383,11 @@ instance ToJSON (TxInputUnResolved_ era) where
     A.object $
       [ "script" .= _script,
         "redeemer" .= scriptDataToJsonDetailedSchema _redeemer,
-        "txid" .= renderTxId _txin,
-        "index" .= renderTxIx _txin
+        "txin" .= renderTxIn _txin
       ]
         ++ ( case _data of
                Nothing -> []
-               Just sd -> ["data" .= scriptDataToJsonDetailedSchema sd]
+               Just sd -> ["datum" .= scriptDataToJsonDetailedSchema sd]
            )
         ++ ( case _exUnits of
                Nothing -> []

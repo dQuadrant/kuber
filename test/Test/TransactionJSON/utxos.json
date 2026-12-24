@@ -51,5 +51,24 @@
         "cborHex": "8200581c21329f26417de3f105aafbbc341139036614b0d93ca53e49b6207a89"
       }
     }
+  },
+  {
+    "address": "addr_test1wqvxuvh64q9zdqgrjt76d42eclk5wgdxtnsun4808cwg0dqxy2mj0",
+    "txin": "5555555555555555555555555555555555555555555555555555555555555555#0",
+    "value": {
+      "lovelace": 5000000
+    },
+    "inlineDatum": {
+      "constructor": 0,
+      "fields": []
+    }
+  },
+  {
+    "address": "addr_test1wqvxuvh64q9zdqgrjt76d42eclk5wgdxtnsun4808cwg0dqxy2mj0",
+    "txin": "5555555555555555555555555555555555555555555555555555555555555555#1",
+    "value": {
+      "lovelace": 5000000
+    },
+    "datumHash": "923918e403bf43c34b4ef6b48eb2ee04babed17320d8d1b9ff9ad086e86f44ec"
   }
 ]
