@@ -544,7 +544,7 @@ txBuilderToTxBody
                       Nothing -> s
                       Just any -> Map.insert tin any s
                   )
-                  Map.empty
+                  s
                   tin
               TxSelectableSkey sks -> s
           )

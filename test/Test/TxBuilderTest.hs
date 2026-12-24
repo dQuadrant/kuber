@@ -37,6 +37,9 @@ tests =
             [ (dRep 0xaa, Map.fromList [(proposal 0x22 0, L.VoteYes), (proposal 0x33 1, L.Abstain)]),
               (dRep 0xbb, Map.fromList [(proposal 0x22 0, L.VoteNo)])
             ],
+      testCase "all selected UTxOs can be spent" $ do
+        tx <- readRequest "payFromTwoSelections" >>= buildTx
+        inputsOf tx @?= Set.fromList [utxo 0x11 0, utxo 0x11 1],
       testCase "a mint uses the Plutus script of a UTxO outside the wallet" $ do
         request <- readRequest "mintByPlutusReference"
         tx <- buildTx request
