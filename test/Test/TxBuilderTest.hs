@@ -224,15 +224,20 @@ tests =
         sameTx withDatum $ txWalletAddress address <> payment
         datumsOf <$> buildTx withDatum >>= (@?= [toAlonzoData unit]),
       testCase "a long text in the metadata is split into parts of 64 bytes" $
-        forM_ [T.replicate 17 "🙂", T.replicate 9 "words 🙂🙂🙂🙂 ", " " <> T.replicate 30 "語🙂", T.replicate 99 "ab"] $ \text -> do
+        forM_ [T.replicate 17 "🙂", T.replicate 9 "words 🙂🙂🙂🙂 ", " " <> T.replicate 30 "語🙂", T.replicate 99 "ab", "0x" <> T.replicate 40 "AB"] $ \text -> do
           let parts = case Map.elems $ splitMetadataStrings $ Map.singleton 1 $ A.String text of
                 [A.Array values] -> [part | A.String part <- toList values]
                 _ -> []
           T.concat parts @?= text
           assertBool (show parts) $ all ((<= 64) . BS.length . encodeUtf8) parts,
-      testCase "up to 64 bytes in hex stay one value in the metadata" $ do
-        tx <- parse (A.object ["selections" A..= [wallet], "metadata" A..= A.object [Key.fromString (show size) A..= ("0x" <> T.replicate size "ab") | size <- [31, 32, 64 :: Int]]]) >>= buildTx
-        metadataOf tx @?= Map.fromList [(fromIntegral size, TxMetaBytes $ BS.replicate size 0xab) | size <- [31, 32, 64]],
+      testCase "a value in hex stays bytes in the metadata, at most 64 in each part" $ do
+        let sizes = [(31, [31]), (32, [32]), (64, [64]), (100, [64, 36]), (128, [64, 64])]
+        tx <- parse (A.object ["selections" A..= [wallet], "metadata" A..= A.object [Key.fromString (show size) A..= ("0x" <> T.replicate size "ab") | (size, _) <- sizes]]) >>= buildTx
+        metadataOf tx
+          @?= Map.fromList
+            [ (fromIntegral size, case map (TxMetaBytes . (`BS.replicate` 0xab)) parts of [whole] -> whole; several -> TxMetaList several)
+              | (size, parts) <- sizes
+            ],
       testCase "a refund alone does not leave the transaction without an input" $ do
         tx <- readRequest "deregisterStake" >>= buildTx
         inputsOf tx @?= Set.singleton (utxo 0x11 0),
