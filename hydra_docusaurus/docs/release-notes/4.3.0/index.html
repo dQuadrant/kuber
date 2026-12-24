@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="generator" content="Docusaurus v3.8.0">
 <title data-rh="true">Release 4.3.0 | Kuber-Hydra</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" property="og:image" content="https://cadanoapi.github.io/kuber/hydra_docusaurus/img/docusaurus-social-card.jpg"><meta data-rh="true" name="twitter:image" content="https://cadanoapi.github.io/kuber/hydra_docusaurus/img/docusaurus-social-card.jpg"><meta data-rh="true" property="og:url" content="https://cadanoapi.github.io/kuber/hydra_docusaurus/docs/release-notes/4.3.0"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-default-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-default-current"><meta data-rh="true" property="og:title" content="Release 4.3.0 | Kuber-Hydra"><meta data-rh="true" name="description" content="This release moves Kuber to cardano-api 12."><meta data-rh="true" property="og:description" content="This release moves Kuber to cardano-api 12."><link data-rh="true" rel="icon" href="/kuber/hydra_docusaurus/img/favicon.ico"><link data-rh="true" rel="canonical" href="https://cadanoapi.github.io/kuber/hydra_docusaurus/docs/release-notes/4.3.0"><link data-rh="true" rel="alternate" href="https://cadanoapi.github.io/kuber/hydra_docusaurus/docs/release-notes/4.3.0" hreflang="en"><link data-rh="true" rel="alternate" href="https://cadanoapi.github.io/kuber/hydra_docusaurus/docs/release-notes/4.3.0" hreflang="x-default"><script data-rh="true" type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Release 4.3.0","item":"https://cadanoapi.github.io/kuber/hydra_docusaurus/docs/release-notes/4.3.0"}]}</script><link rel="stylesheet" href="/kuber/hydra_docusaurus/assets/css/styles.dc641f52.css">
-<script src="/kuber/hydra_docusaurus/assets/js/runtime~main.491c59e2.js" defer="defer"></script>
-<script src="/kuber/hydra_docusaurus/assets/js/main.9dca314b.js" defer="defer"></script>
+<script src="/kuber/hydra_docusaurus/assets/js/runtime~main.fbcdee90.js" defer="defer"></script>
+<script src="/kuber/hydra_docusaurus/assets/js/main.8b0d45ad.js" defer="defer"></script>
 </head>
 <body class="navigation-with-keyboard">
 <svg xmlns="http://www.w3.org/2000/svg" style="display: none;"><defs>
@@ -17,7 +17,6 @@
 <ul>
 <li>Upgraded to <code>cardano-api ^&gt;= 12.0</code>, <code>ouroboros-consensus ^&gt;= 6.1</code> and <code>ouroboros-network ^&gt;= 3.0</code>.</li>
 <li>Raised the default Cardano node image in <code>docker-compose.yml</code> to <strong>cardano-node 11.2.4</strong>.</li>
-<li>Fixed the votes of several voters, the reference scripts of mints and proposals, the metadata of minted tokens, and redeeming in a Hydra head.</li>
 </ul>
 <h2 class="anchor anchorWithStickyNavbar_LWe7" id="changes">Changes<a href="#changes" class="hash-link" aria-label="Direct link to Changes" title="Direct link to Changes">​</a></h2>
 <h3 class="anchor anchorWithStickyNavbar_LWe7" id="platform-and-compatibility">Platform and Compatibility<a href="#platform-and-compatibility" class="hash-link" aria-label="Direct link to Platform and Compatibility" title="Direct link to Platform and Compatibility">​</a></h3>
@@ -31,44 +30,18 @@
 <ul>
 <li><code>txCertificate</code>, <code>txCertificate_</code> and <code>CertificateModal</code> take the <code>Certificate</code> type of <code>Cardano.Api.Experimental.Certificate</code>. cardano-api removed the old type.</li>
 <li>A transaction input index above 65535 is refused as invalid.</li>
-<li>Token <code>metadata</code> that a transaction cannot hold, such as <code>true</code>, <code>null</code> or <code>1.5</code>, is refused with <code>BadMetadata</code>. Before, it was left out.</li>
-<li>The JSON that the Haskell client writes for a mint has the metadata of a token next to its amount, where the server reads it.</li>
-<li>New in the library: <code>executeRawTxBuilder</code> and <code>txBuilderSummary</code> in <code>Cardano.Kuber.Api</code>, and <code>timestampToSlotEither</code> in <code>Cardano.Kuber.Util</code>.</li>
-<li>The log has one short line for each transaction that is built: how many inputs, outputs and other parts the request has.</li>
 <li>The HTTP routes and fields are unchanged. Some error texts differ.</li>
-</ul>
-<h3 class="anchor anchorWithStickyNavbar_LWe7" id="fixes">Fixes<a href="#fixes" class="hash-link" aria-label="Direct link to Fixes" title="Direct link to Fixes">​</a></h3>
-<ul>
-<li>Every voter in a transaction gets its own votes. Before, each voter got the votes of all voters.</li>
-<li>A mint or proposal with <code>&quot;script&quot;: &quot;txid#ix&quot;</code> finds that script by itself. The UTxO is not needed in <code>referenceInputs</code> any more, and a Plutus script gets its collateral.</li>
-<li>The keys of a simple script that is given as <code>txid#ix</code> sign the mint if they are in <code>selections</code>, like those of an inline script.</li>
-<li>A UTxO that is only referenced is never spent to balance the transaction. It is the collateral only if the wallet has no other UTxO for it.</li>
-<li>Every <code>txid#ix</code> in <code>selections</code> can be spent. Before, only the last one was used.</li>
-<li>The <code>metadata</code> of a minted token is added to the transaction, below the policy id and the token name (CIP-25). Before, it was left out.</li>
-<li>Long texts without spaces in <code>metadata</code> are split, too.</li>
-<li>A transaction that only gets a refund, such as a stake deregistration, takes a UTxO of the wallet as its input. Before, the build stopped with <code>TxBodyEmptyTxIns</code>.</li>
-<li><code>/api/v1/time/toslot</code> answers a time before the chain start with an error message.</li>
-<li><code>MinFeeB</code> and <code>MinFeeRefScriptCostPerByte</code> are read from given protocol parameters and from a parameter update proposal. Before, they were ignored.</li>
 </ul>
 <h3 class="anchor anchorWithStickyNavbar_LWe7" id="hydra">Hydra<a href="#hydra" class="hash-link" aria-label="Direct link to Hydra" title="Direct link to Hydra">​</a></h3>
 <ul>
 <li><code>POST /hydra/init</code> and <code>POST /hydra/fanout</code> report success with Hydra 2. Before, they answered with an error although the command worked.</li>
 <li><code>GET /hydra/query/state</code> describes the state of a running fan-out.</li>
-<li>A script UTxO in the head can be redeemed. Before, the build stopped with <code>Unknown scriptHash for Redeeming script</code>.</li>
-<li>A key in <code>inputs</code> spends the UTxOs of that key only. Before, every UTxO in the head became an input.</li>
-<li>Collaterals, reference inputs and reference scripts are looked up in the head.</li>
-<li>The fee of a transaction in the head counts <code>txFeeFixed</code> and <code>minFeeRefScriptCostPerByte</code> of the head.</li>
-<li>Devnet: the fee for reference scripts is 0 in the head, like the other fees.</li>
 <li>Tested with Hydra 2.5.0.</li>
-</ul>
-<h3 class="anchor anchorWithStickyNavbar_LWe7" id="quality">Quality<a href="#quality" class="hash-link" aria-label="Direct link to Quality" title="Direct link to Quality">​</a></h3>
-<ul>
-<li>Added the test suite <code>unit</code>, which builds transactions without a node. Run it with <code>cabal test unit</code>.</li>
 </ul>
 <h2 class="anchor anchorWithStickyNavbar_LWe7" id="compatibility">Compatibility<a href="#compatibility" class="hash-link" aria-label="Direct link to Compatibility" title="Direct link to Compatibility">​</a></h2>
 <ul>
 <li>cardano-api: 12.0</li>
 <li>cardano-node: 10.7 or newer</li>
-</ul></div><footer class="theme-doc-footer docusaurus-mt-lg"><div class="row margin-top--sm theme-doc-footer-edit-meta-row"><div class="col"><a href="https://github.com/dQuadrant/kuber/docs/release-notes/4.3.0.md" target="_blank" rel="noopener noreferrer" class="theme-edit-this-page"><svg fill="currentColor" height="20" width="20" viewBox="0 0 40 40" class="iconEdit_Z9Sw" aria-hidden="true"><g><path d="m34.5 11.7l-3 3.1-6.3-6.3 3.1-3q0.5-0.5 1.2-0.5t1.1 0.5l3.9 3.9q0.5 0.4 0.5 1.1t-0.5 1.2z m-29.5 17.1l18.4-18.5 6.3 6.3-18.4 18.4h-6.3v-6.2z"></path></g></svg>Edit this page</a></div><div class="col lastUpdated_JAkA"></div></div></footer></article><nav class="docusaurus-mt-lg pagination-nav" aria-label="Docs pages"><a class="pagination-nav__link pagination-nav__link--next" href="/kuber/hydra_docusaurus/docs/release-notes/4.2.0"><div class="pagination-nav__sublabel">Next</div><div class="pagination-nav__label">Release 4.2.0 (2026-05-22)</div></a></nav></div></div><div class="col col--3"><div class="tableOfContents_bqdL thin-scrollbar theme-doc-toc-desktop"><ul class="table-of-contents table-of-contents__left-border"><li><a href="#highlights" class="table-of-contents__link toc-highlight">Highlights</a></li><li><a href="#changes" class="table-of-contents__link toc-highlight">Changes</a><ul><li><a href="#platform-and-compatibility" class="table-of-contents__link toc-highlight">Platform and Compatibility</a></li><li><a href="#api-and-library-changes" class="table-of-contents__link toc-highlight">API and Library Changes</a></li><li><a href="#fixes" class="table-of-contents__link toc-highlight">Fixes</a></li><li><a href="#hydra" class="table-of-contents__link toc-highlight">Hydra</a></li><li><a href="#quality" class="table-of-contents__link toc-highlight">Quality</a></li></ul></li><li><a href="#compatibility" class="table-of-contents__link toc-highlight">Compatibility</a></li></ul></div></div></div></div></main></div></div></div><footer class="theme-layout-footer footer footer--dark"><div class="container container-fluid"><div class="footer__bottom text--center"><div class="footer__copyright">Copyright © 2026 Kuber Hydra</div></div></div></footer></div>
+</ul></div><footer class="theme-doc-footer docusaurus-mt-lg"><div class="row margin-top--sm theme-doc-footer-edit-meta-row"><div class="col"><a href="https://github.com/dQuadrant/kuber/docs/release-notes/4.3.0.md" target="_blank" rel="noopener noreferrer" class="theme-edit-this-page"><svg fill="currentColor" height="20" width="20" viewBox="0 0 40 40" class="iconEdit_Z9Sw" aria-hidden="true"><g><path d="m34.5 11.7l-3 3.1-6.3-6.3 3.1-3q0.5-0.5 1.2-0.5t1.1 0.5l3.9 3.9q0.5 0.4 0.5 1.1t-0.5 1.2z m-29.5 17.1l18.4-18.5 6.3 6.3-18.4 18.4h-6.3v-6.2z"></path></g></svg>Edit this page</a></div><div class="col lastUpdated_JAkA"></div></div></footer></article><nav class="docusaurus-mt-lg pagination-nav" aria-label="Docs pages"><a class="pagination-nav__link pagination-nav__link--next" href="/kuber/hydra_docusaurus/docs/release-notes/4.2.0"><div class="pagination-nav__sublabel">Next</div><div class="pagination-nav__label">Release 4.2.0 (2026-05-22)</div></a></nav></div></div><div class="col col--3"><div class="tableOfContents_bqdL thin-scrollbar theme-doc-toc-desktop"><ul class="table-of-contents table-of-contents__left-border"><li><a href="#highlights" class="table-of-contents__link toc-highlight">Highlights</a></li><li><a href="#changes" class="table-of-contents__link toc-highlight">Changes</a><ul><li><a href="#platform-and-compatibility" class="table-of-contents__link toc-highlight">Platform and Compatibility</a></li><li><a href="#api-and-library-changes" class="table-of-contents__link toc-highlight">API and Library Changes</a></li><li><a href="#hydra" class="table-of-contents__link toc-highlight">Hydra</a></li></ul></li><li><a href="#compatibility" class="table-of-contents__link toc-highlight">Compatibility</a></li></ul></div></div></div></div></main></div></div></div><footer class="theme-layout-footer footer footer--dark"><div class="container container-fluid"><div class="footer__bottom text--center"><div class="footer__copyright">Copyright © 2026 Kuber Hydra</div></div></div></footer></div>
 </body>
 </html>
