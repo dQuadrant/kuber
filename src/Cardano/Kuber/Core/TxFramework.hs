@@ -438,10 +438,7 @@ txBuilderToTxBody
           parseToCApiVotingProcedures voting =
             case voting of
               [] -> Just $ Featured (fromJust bConwayOnward) TxVotingProceduresNone
-              v -> Just $ Featured (fromJust bConwayOnward) (TxVotingProcedures votingProcedures (BuildTxWith mempty))
-            where
-              mapOfGovernanceIdAndVotingProcedure = Map.fromList $ map (\(TxVote tvl) -> case tvl of TxVoteL gai vp vo -> (gai, vp)) voting
-              votingProcedures = Ledger.VotingProcedures $ Map.fromList $ map (\(TxVote tvl) -> case tvl of TxVoteL gai vp vo -> (vo, mapOfGovernanceIdAndVotingProcedure)) voting
+              _ -> Just $ Featured (fromJust bConwayOnward) (TxVotingProcedures (Ledger.VotingProcedures $ foldl addVote mempty voting) (BuildTxWith mempty))
 
           txBodyContentf (ExUnitResult inputExUnits mintExUnits proposalExunits) onMissing extraIns touts fee = do
             inputs <- applyExUnitToPartial inputExUnits onMissing partialInputs
@@ -878,14 +875,13 @@ txBuilderToTxBody
           []
           selections
 
-      txVoteToVotingProcedure = foldl processVoteMap mempty votes
-        where
-          processVoteMap accMap (TxVote (TxVoteL govActionId votingProcedure voter)) =
-            Map.insertWith
-              const
-              voter
-              (Map.singleton govActionId votingProcedure)
-              accMap
+      -- Every voter has its own votes. The last vote of a voter on a proposal counts.
+      addVote accMap (TxVote (TxVoteL govActionId votingProcedure voter)) =
+        Map.insertWith
+          Map.union
+          voter
+          (Map.singleton govActionId votingProcedure)
+          accMap
 
       updateTxOutMinAda outs = foldlM addMinAdaIfNecessary [] $ zip [0 ..] outs
 
@@ -944,11 +940,6 @@ txBuilderToTxBody
              in if l1 == l2
                   then selectAsset (fromLedgerValue sbe1 v1) AdaAssetId `compare` selectAsset (fromLedgerValue sbe2 v2) AdaAssetId
                   else l2 `compare` l1
-      -- insertVotingProcedure :: Ledger.GovActionId era -> Ledger.VotingProcedure era -> Map (Ledger.GovActionId era) (Ledger.VotingProcedure era) -> Map (Ledger.GovActionId era) (Ledger.VotingProcedure era)
-      -- insertVotingProcedure govActionId votingProcedure newMap = Map.insertWith (\_ old -> old) govActionId votingProcedure newMap
-
-      -- Example usage:
-      -- let result = txVoteToVotingProcedure yourListOfTxVotes
       -- totalDeposits = map (\(Proposal v) -> case v of ) proposals
       -- certificates = map (\x ->  ) certs
       keyWitnesses =

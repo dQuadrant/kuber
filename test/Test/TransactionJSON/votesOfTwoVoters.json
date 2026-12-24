@@ -1,0 +1,26 @@
+{
+  "selections": [
+    "1111111111111111111111111111111111111111111111111111111111111111#0"
+  ],
+  "changeAddress": "addr_test1qpw57k84mzwmpqyx6n9smye79mxt8rqpfpvx7p6chz95sm7a3aw5tgv4fc9weuwme2u29aerv5hk0m2lkpkgasn7gtxqwen0r7",
+  "votes": [
+    {
+      "proposal": "2222222222222222222222222222222222222222222222222222222222222222#0",
+      "voter": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "role": "drep",
+      "vote": "yes"
+    },
+    {
+      "proposal": "2222222222222222222222222222222222222222222222222222222222222222#0",
+      "voter": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "role": "drep",
+      "vote": "no"
+    },
+    {
+      "proposal": "3333333333333333333333333333333333333333333333333333333333333333#1",
+      "voter": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "role": "drep",
+      "vote": "abstain"
+    }
+  ]
+}
