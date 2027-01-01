@@ -1,5 +1,5 @@
 # Building locally
-The system packages and dependencies required for building Kuber is the same as that of [cardano-node](https://github.com/input-output-hk/cardano-node).
+The system packages and dependencies required for building Kuber is the same as that of [cardano-node](https://github.com/IntersectMBO/cardano-node).
 The steps are described in detail in the documentation of [building-cardano-node-from-sources](https://developers.cardano.org/docs/get-started/installing-cardano-node/). 
 
 
